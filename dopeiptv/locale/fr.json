@@ -5240,5 +5240,7 @@
   "set_no_picture": "Rien ne peut être lu ici : {reason}.",
   "set_tvmaze": "Interroger TVmaze pour les séries",
   "set_tvmaze_hint": "Pour les séries des dossiers que vous partagez depuis cet ordinateur, quand TMDB n'a pas d'affiche, de résumé ou de description des épisodes. TVmaze reçoit le titre de la série. Informations de tvmaze.com, CC BY-SA.",
-  "about_tvmaze_credit": "Informations sur les séries : TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "Informations sur les séries : TVmaze (CC BY-SA)",
+  "hs_dev_download": "Peut télécharger",
+  "hs_dev_download_hint": "L'application de l'appareil peut conserver des films, des épisodes et des enregistrements pour les lire sans le serveur."
 }

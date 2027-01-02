@@ -5240,5 +5240,7 @@
   "set_no_picture": "لا يمكن تشغيل أي شيء هنا: {reason}.",
   "set_tvmaze": "سؤال TVmaze عن المسلسلات",
   "set_tvmaze_hint": "للمسلسلات في المجلدات التي تشاركها من هذا الكمبيوتر، عندما لا يتوفر لدى TMDB ملصق أو قصة أو أوصاف للحلقات. يُرسل عنوان المسلسل إلى TVmaze. المعلومات من tvmaze.com، بترخيص CC BY-SA.",
-  "about_tvmaze_credit": "معلومات المسلسلات من TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "معلومات المسلسلات من TVmaze (CC BY-SA)",
+  "hs_dev_download": "يمكنه التنزيل",
+  "hs_dev_download_hint": "يمكن لتطبيق الجهاز حفظ الأفلام والحلقات والتسجيلات لتشغيلها من دون الخادم."
 }

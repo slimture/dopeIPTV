@@ -5240,5 +5240,7 @@
   "set_no_picture": "เล่นอะไรที่นี่ไม่ได้: {reason}",
   "set_tvmaze": "ถาม TVmaze เกี่ยวกับซีรีส์",
   "set_tvmaze_hint": "สำหรับซีรีส์ในโฟลเดอร์ที่คุณแชร์จากคอมพิวเตอร์นี้ เมื่อ TMDB ไม่มีโปสเตอร์ เนื้อเรื่อง หรือคำอธิบายตอน ระบบจะส่งชื่อซีรีส์ไปยัง TVmaze ข้อมูลจาก tvmaze.com, CC BY-SA",
-  "about_tvmaze_credit": "ข้อมูลซีรีส์จาก TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "ข้อมูลซีรีส์จาก TVmaze (CC BY-SA)",
+  "hs_dev_download": "ดาวน์โหลดได้",
+  "hs_dev_download_hint": "แอปของอุปกรณ์เก็บภาพยนตร์ ตอน และการบันทึกไว้เล่นได้โดยไม่ต้องใช้เซิร์ฟเวอร์"
 }

@@ -5240,5 +5240,7 @@
   "set_no_picture": "Nic nie można tu odtworzyć: {reason}.",
   "set_tvmaze": "Pytaj TVmaze o seriale",
   "set_tvmaze_hint": "Dla seriali w folderach udostępnianych z tego komputera, gdy TMDB nie ma plakatu, fabuły lub opisów odcinków. TVmaze otrzymuje tytuł serialu. Informacje z tvmaze.com, CC BY-SA.",
-  "about_tvmaze_credit": "Informacje o serialach z TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "Informacje o serialach z TVmaze (CC BY-SA)",
+  "hs_dev_download": "Może pobierać",
+  "hs_dev_download_hint": "Aplikacja urządzenia może zapisywać filmy, odcinki i nagrania i odtwarzać je bez serwera."
 }

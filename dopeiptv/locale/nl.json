@@ -5240,5 +5240,7 @@
   "set_no_picture": "Hier kan niets worden afgespeeld: {reason}.",
   "set_tvmaze": "TVmaze raadplegen voor series",
   "set_tvmaze_hint": "Voor series in de mappen die je vanaf deze computer deelt, als TMDB geen poster, verhaal of afleveringsbeschrijvingen heeft. TVmaze krijgt de titel van de serie. Informatie van tvmaze.com, CC BY-SA.",
-  "about_tvmaze_credit": "Serie-informatie van TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "Serie-informatie van TVmaze (CC BY-SA)",
+  "hs_dev_download": "Mag downloaden",
+  "hs_dev_download_hint": "De app op het apparaat kan films, afleveringen en opnames bewaren en ze zonder de server afspelen."
 }

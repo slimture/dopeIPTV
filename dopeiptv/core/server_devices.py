@@ -112,8 +112,6 @@ LADDER = ("watch", "record", "admin")
 CONTROL = "control"
 #: Seeing and playing the server's recordings (services/server_rec.py).
 RECORDINGS = "recordings"
-#: Whether a device nobody has chosen for may keep files (``Device.downloads``).
-DOWNLOAD_FROM_START = False
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
          "metrics", "subsonic", "browser", "other")
 #: A web browser paired with the web player (services/web_player.py).
@@ -371,13 +369,14 @@ class Device:
                 "viewer": self.viewer or None, "download": self.downloads()}
 
     def downloads(self) -> bool:
-        """Whether its app offers to keep files - a wish the app follows, no
+        """Whether its app offers to keep files, from the start any but a
+        child's - a wish the app follows, no
         lock: what a device may watch it can read whole anyway."""
         if "admin" in self.scopes:
             return True
         if not may_get_download(self):
             return False
-        return DOWNLOAD_FROM_START if self.download is None else self.download
+        return not self.kids if self.download is None else self.download
 
     def stored(self) -> dict[str, Any]:
         out = {"id": self.id, "name": self.name, "kind": self.kind,

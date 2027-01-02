@@ -93,14 +93,20 @@ def test_the_server_computer_lists_its_devices_and_removes_one_after_asking(
     # The switches only on an app that watches, seeing recordings on a
     # browser too: never a login.
     switches = rows.findChildren(ToggleSwitch)
-    assert sorted(s.accessibleName() for s in switches) == [
+    assert sorted(s.accessibleName() for s in switches) == sorted([
         f"{tr('srv_pair_control')} Living room TV", f"{tr('srv_pair_control')} Phone",
+        f"{tr('hs_dev_download')} Living room TV", f"{tr('hs_dev_download')} Phone",
         f"{tr('hs_dev_record')} Living room TV", f"{tr('hs_dev_record')} Phone",
         f"{tr('hs_dev_recordings')} Laptop <b>browser</b>",
-        f"{tr('hs_dev_recordings')} Living room TV", f"{tr('hs_dev_recordings')} Phone"]
+        f"{tr('hs_dev_recordings')} Living room TV", f"{tr('hs_dev_recordings')} Phone"])
     see = rows.see_switches
     assert not see[tv].isChecked() and see[tv].isEnabled()
     assert see[phone].isChecked() and not see[phone].isEnabled(), "recording holds it"
+    keep = rows.keep_switches
+    assert set(keep) == {tv, phone}, "never a browser or a login"
+    for on in (True, False):
+        keep[phone].setChecked(on)
+        assert api.store.get(phone).downloads() is on and keep[phone].isEnabled()
     see[laptop.id].setChecked(True)
     assert api.store.get(laptop.id).scopes == ("watch", "recordings")
     assert not rows.rec_switches[tv].isChecked() and rows.rec_switches[phone].isChecked()

@@ -5240,5 +5240,7 @@
   "set_no_picture": "یہاں کچھ نہیں چل سکتا: {reason}۔",
   "set_tvmaze": "سیریز کے بارے میں TVmaze سے پوچھیں",
   "set_tvmaze_hint": "اس کمپیوٹر سے شیئر کیے گئے فولڈرز کی سیریز کے لیے، جب TMDB کے پاس پوسٹر، کہانی یا اقساط کی تفصیل نہ ہو۔ TVmaze کو سیریز کا عنوان بھیجا جاتا ہے۔ معلومات tvmaze.com سے، CC BY-SA۔",
-  "about_tvmaze_credit": "سیریز کی معلومات TVmaze سے (CC BY-SA)"
+  "about_tvmaze_credit": "سیریز کی معلومات TVmaze سے (CC BY-SA)",
+  "hs_dev_download": "ڈاؤن لوڈ کر سکتا ہے",
+  "hs_dev_download_hint": "آلے کی ایپ فلمیں، اقساط اور ریکارڈنگز محفوظ کر کے انہیں سرور کے بغیر چلا سکتی ہے۔"
 }

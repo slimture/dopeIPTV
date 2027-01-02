@@ -5240,5 +5240,7 @@
   "set_no_picture": "לא ניתן לנגן כאן דבר: {reason}.",
   "set_tvmaze": "לשאול את TVmaze על סדרות",
   "set_tvmaze_hint": "לסדרות בתיקיות שאתם משתפים מהמחשב הזה, כשב-TMDB אין פוסטר, עלילה או תיאורי פרקים. שם הסדרה נשלח ל-TVmaze. המידע מ-tvmaze.com, ברישיון CC BY-SA.",
-  "about_tvmaze_credit": "מידע על סדרות מ-TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "מידע על סדרות מ-TVmaze (CC BY-SA)",
+  "hs_dev_download": "רשאי להוריד",
+  "hs_dev_download_hint": "האפליקציה במכשיר יכולה לשמור סרטים, פרקים והקלטות ולנגן אותם בלי השרת."
 }

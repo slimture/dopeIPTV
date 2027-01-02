@@ -5240,5 +5240,7 @@
   "set_no_picture": "ここでは何も再生できません：{reason}。",
   "set_tvmaze": "シリーズ情報をTVmazeに問い合わせる",
   "set_tvmaze_hint": "このコンピューターから共有しているフォルダー内のシリーズで、TMDBにポスター、あらすじ、各話の説明がない場合に使います。TVmazeにはシリーズのタイトルが送信されます。情報提供: tvmaze.com、CC BY-SA。",
-  "about_tvmaze_credit": "シリーズ情報提供: TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "シリーズ情報提供: TVmaze (CC BY-SA)",
+  "hs_dev_download": "ダウンロードできる",
+  "hs_dev_download_hint": "デバイスのアプリが映画、エピソード、録画を保存し、サーバーなしで再生できます。"
 }

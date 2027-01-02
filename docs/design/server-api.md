@@ -357,8 +357,8 @@ as the server first ran with it. A client shows the recordings where
 keep films, episodes, videos and recordings to play without the server. An
 admin changes it for each device (`{"download": true|false}`, `dopeiptvctl
 devices download <ID> on|off`), a child's too; always `true` for an `admin`,
-always `false` for a web browser or a login (`422` for the three). Off until
-an admin turns it on. It is a rule the apps follow, **not a protection**:
+always `false` for a web browser or a login (`422` for the three). On from
+the start, a kids device's off. It is a rule the apps follow, **not a protection**:
 what a device may watch it can read whole anyway, so the server refuses
 nothing by it, and no text may say that it does. A client offers downloads
 where `capabilities` names `downloads` and `download` is `true`; no field is

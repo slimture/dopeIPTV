@@ -988,7 +988,7 @@ def test_the_admin_says_whose_app_may_keep_files(rec):
     c, w = Client(api, admin), Client(api, token)
     path = f"/api/v1/devices/{did}"
     me = lambda who: who.call("GET", "/api/v1/devices/self")[2]["download"]  # noqa: E731
-    assert me(w) is sd.DOWNLOAD_FROM_START and me(c) is True
+    assert me(w) is True and me(c) is True and me(Client(api, _k)) is False, "from the start"
     assert w.call("PATCH", path, {"download": True})[0] == 403, "never by itself"
     for bad in ({"download": 1}, {"download": True, "control": True}):
         assert c.call("PATCH", path, bad)[0] == 422, bad

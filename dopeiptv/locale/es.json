@@ -5240,5 +5240,7 @@
   "set_no_picture": "Aquí no se puede reproducir nada: {reason}.",
   "set_tvmaze": "Consultar TVmaze para las series",
   "set_tvmaze_hint": "Para las series de las carpetas que compartes desde este ordenador, cuando TMDB no tiene póster, argumento o descripciones de los episodios. TVmaze recibe el título de la serie. Información de tvmaze.com, CC BY-SA.",
-  "about_tvmaze_credit": "Información de series de TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "Información de series de TVmaze (CC BY-SA)",
+  "hs_dev_download": "Puede descargar",
+  "hs_dev_download_hint": "La app del dispositivo puede guardar películas, episodios y grabaciones para reproducirlos sin el servidor."
 }

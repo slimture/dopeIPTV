@@ -5240,5 +5240,7 @@
   "set_no_picture": "Ovde ništa ne može da se pusti: {reason}.",
   "set_tvmaze": "Pitaj TVmaze o serijama",
   "set_tvmaze_hint": "Za serije u fasciklama koje delite sa ovog računara, kada TMDB nema poster, radnju ili opise epizoda. TVmaze dobija naslov serije. Podaci sa tvmaze.com, CC BY-SA.",
-  "about_tvmaze_credit": "Podaci o serijama: TVmaze (CC BY-SA)"
+  "about_tvmaze_credit": "Podaci o serijama: TVmaze (CC BY-SA)",
+  "hs_dev_download": "Sme da preuzima",
+  "hs_dev_download_hint": "Aplikacija uređaja može da sačuva filmove, epizode i snimke i da ih pušta bez servera."
 }

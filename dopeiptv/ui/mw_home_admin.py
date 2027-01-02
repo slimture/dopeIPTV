@@ -133,7 +133,7 @@ class AdminCards:
         # -- the devices, each with Remove… (ui/home_devices.py draws them)
         from .home_devices import DeviceRows
         self.dev_box = DeviceRows(self.do_revoke, self.do_control, self.do_record,
-                                  self.do_recordings)
+                                  self.do_recordings, self.do_download)
         self.dev_says = self.dev_box.says
         self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke remove")
         devices_card.shown_if(self.dev_row, lambda: self._is_admin() and self.devices_seen)
@@ -342,8 +342,11 @@ class AdminCards:
     def do_recordings(self, dev: Any, want: bool, switch: Any) -> None:
         self._do_right("recordings", dev, want, switch)
 
+    def do_download(self, dev: Any, want: bool, switch: Any) -> None:
+        self._do_right("download", dev, want, switch)
+
     def _do_right(self, right: str, dev: Any, want: bool, switch: Any) -> None:
-        """*right* (control, record, recordings) given or taken away on the server: the
+        """*right* (control, record, recordings, download) given or taken away on the server: the
         switch held while the server answers, put back where it was refused."""
         p = self.paired_now()
         if p is None or dev.id == p.device:

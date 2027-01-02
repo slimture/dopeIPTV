@@ -124,8 +124,8 @@ def _today() -> str:
 
 class DeviceRows(QWidget):
     """The devices, a row each, under a line of what happened (``says``).
-    *remove* (device), *control*, *record* and *recordings* (device, wanted,
-    its switch) are the backend's; *may_control* whether a device has the switch (by default
+    *remove* (device), *control*, *record*, *recordings* and *download* (device,
+    wanted, its switch) are the backend's; *may_control* whether a device has the switch (by default
     server_admin.may_get_control); *on_shown* is called as it comes into
     sight."""
 
@@ -133,20 +133,22 @@ class DeviceRows(QWidget):
                  control: Callable[[Any, bool, Any], None],
                  record: Callable[[Any, bool, Any], None],
                  recordings: Callable[[Any, bool, Any], None],
+                 download: Callable[[Any, bool, Any], None],
                  may_control: Callable[[Any], bool] | None = None,
                  today: Callable[[], str] = _today, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._remove, self._control, self._record = remove, control, record
-        self._recordings = recordings
+        self._recordings, self._download = recordings, download
         self._may_control = may_control
         self._today = today
         self.on_shown: Callable[[], None] | None = None
         self._key: tuple = ()
         #: Each device's control switch, by its id, its recording one and
-        #: the one for seeing recordings.
+        #: the ones for seeing recordings and for keeping files.
         self.switches: dict[str, Any] = {}
         self.rec_switches: dict[str, Any] = {}
         self.see_switches: dict[str, Any] = {}
+        self.keep_switches: dict[str, Any] = {}
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(0)
@@ -187,6 +189,16 @@ class DeviceRows(QWidget):
         from ..core.server_devices import may_get_record, may_get_recordings
         return may_get_recordings(dev) or may_get_record(dev)
 
+    @staticmethod
+    def keeps(dev: Any) -> bool | None:
+        """Whether *dev*'s app may keep files; None for one that is not
+        asked, and from a server too old to say."""
+        from ..core.server_devices import may_get_download
+        if not may_get_download(dev):
+            return None
+        said = getattr(dev, "downloads", None)
+        return said() if callable(said) else dev.download
+
     def show_devices(self, devs: list, own: str = "") -> bool:
         """The devices as last asked - *own* this computer's, without
         Remove or a switch. True when they were drawn again."""
@@ -195,7 +207,7 @@ class DeviceRows(QWidget):
         today = self._today()
         key = tuple((x.id, x.name, x.kind, self.may_record(x) or tuple(
                          s for s in x.scopes if s not in ("control", "recordings")),
-                     bool(x.kids), x.seen) for x in devs) + (own, today)
+                     bool(x.kids), x.seen, self.keeps(x) is None) for x in devs) + (own, today)
         if key == self._key:
             for x in devs:
                 for held, scope in ((self.switches, "control"), (self.rec_switches, "record")):
@@ -205,9 +217,15 @@ class DeviceRows(QWidget):
                         sw.setChecked(scope in x.scopes)
                         sw.blockSignals(False)
                 self._see_stands(x)
+                sw = self.keep_switches.get(x.id)
+                if sw is not None and not sip.isdeleted(sw) and sw.isEnabled():
+                    sw.blockSignals(True)
+                    sw.setChecked(bool(self.keeps(x)))
+                    sw.blockSignals(False)
             return False
         self._key = key
         self.switches, self.rec_switches, self.see_switches = {}, {}, {}
+        self.keep_switches = {}
         while self.lay.count() > 1:
             item = self.lay.takeAt(1)
             w = item.widget() if item is not None else None
@@ -260,6 +278,10 @@ class DeviceRows(QWidget):
                 dev, "hs_dev_recordings", "recordings", self._recordings)
             col.addLayout(ctl)
             self._see_stands(dev)
+        if not mine and self.keeps(dev) is not None:
+            ctl, self.keep_switches[dev.id] = self._switch_line(
+                dev, "hs_dev_download", "", self._download, on=bool(self.keeps(dev)))
+            col.addLayout(ctl)
         if switch:
             ctl, self.switches[dev.id] = self._switch_line(
                 dev, "srv_pair_control", "control", self._control)
@@ -280,9 +302,10 @@ class DeviceRows(QWidget):
         sw.setEnabled(not records)
 
     def _switch_line(self, dev: Any, key: str, scope: str,
-                     change: Callable[[Any, bool, Any], None]) -> tuple[QHBoxLayout, Any]:
-        """What *dev* may (*scope*), changed after pairing: the words *key*
-        and their hint, and the switch."""
+                     change: Callable[[Any, bool, Any], None],
+                     on: bool | None = None) -> tuple[QHBoxLayout, Any]:
+        """What *dev* may (*scope*, or as *on* says), changed after pairing:
+        the words *key* and their hint, and the switch."""
         from .settings_ui import ToggleSwitch
         from .theme import P
         line = QHBoxLayout()
@@ -292,14 +315,14 @@ class DeviceRows(QWidget):
         words = _plain(tr(key))
         words.setToolTip(hint)
         words.setStyleSheet(f"font-size:12px; color:{P['text2']};")
-        on = ToggleSwitch(scope in dev.scopes)
-        on.setAccessibleName(f"{tr(key)} {dev.name}")
-        on.setAccessibleDescription(hint)
-        on.setToolTip(hint)
-        on.toggled.connect(lambda want, d=dev, sw=on: change(d, want, sw))
+        switch = ToggleSwitch(scope in dev.scopes if on is None else on)
+        switch.setAccessibleName(f"{tr(key)} {dev.name}")
+        switch.setAccessibleDescription(hint)
+        switch.setToolTip(hint)
+        switch.toggled.connect(lambda want, d=dev, sw=switch: change(d, want, sw))
         line.addWidget(words, 1)
-        line.addWidget(on, 0)
-        return line, on
+        line.addWidget(switch, 0)
+        return line, switch
 
     @staticmethod
     def ask(switch: Any) -> None:
