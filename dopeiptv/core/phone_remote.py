@@ -560,7 +560,15 @@ def _make_handler(server: PhoneServer) -> type[BaseHTTPRequestHandler]:
                 if not server.calendar_ok(unquote(segs[2])):
                     self._text(403, "forbidden")
                     return
-                text = server.call("calendar", {})
+                try:
+                    text = server.call("calendar", {})
+                except TimeoutError:
+                    self._json(503, {"error": "busy"})
+                    return
+                except Exception as e:
+                    log.warning("phone remote: the calendar failed: %s", e)
+                    self._json(500, {"error": type(e).__name__})
+                    return
                 self._send(200, str(text).encode("utf-8"), "text/calendar; charset=utf-8",
                            {"Content-Disposition": 'inline; filename="dopeIPTV.ics"'})
                 return

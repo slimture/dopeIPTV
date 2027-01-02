@@ -412,6 +412,19 @@ def test_the_calendar_with_the_token(served):
     assert ask(srv.port, "GET", "/calendar.ics")[0] == 403
 
 
+@pytest.mark.parametrize("error, status", ((TimeoutError("calendar"), 503), (RuntimeError("x"), 500)))
+def test_a_calendar_the_window_could_not_give_is_answered(error, status):
+    def call(_action, _params):
+        raise error
+    srv = PhoneServer(0, TOKEN, call, page, host="127.0.0.1")
+    srv.start()
+    try:
+        at = f"/c/{phone_remote.calendar_token(TOKEN)}/calendar.ics"
+        assert ask(srv.port, "GET", at)[0] == status
+    finally:
+        srv.stop()
+
+
 def test_a_body_nested_too_deep_is_answered_as_no_json(served):
     w = Window()
     srv = served(w)
