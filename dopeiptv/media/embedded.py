@@ -13,7 +13,7 @@ from PyQt6.QtCore import (
     QEvent, QObject, QPoint, QPointF, QRect, QSize,
     Qt, QTimer, pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QWheelEvent
+from PyQt6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu, QSizePolicy,
     QVBoxLayout, QWidget, QWidgetAction, QPushButton,
@@ -432,6 +432,11 @@ class _MacInputFilter(QObject):
     def _handle_seek_key(self, event, pressed: bool) -> bool:
         if event.key() not in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             return False
+        p = self._player
+        if not pressed:
+            # Before anything else is asked: a key let go stops what it held,
+            # whatever plays, has the focus or is held beside it by now.
+            p._on_seek_key_release(event)
         # Ctrl/Cmd+arrows stay a channel zap; claim the bare presses (fine-seek)
         # and Shift+arrow (timeline step). On macOS the arrow keys carry
         # KeypadModifier, so ignore that one bit - otherwise no arrow ever
@@ -440,7 +445,6 @@ class _MacInputFilter(QObject):
         shift = _is_shift_arrow(event.modifiers())
         if not (bare or shift):
             return False
-        p = self._player
         if p.current_url is None:
             return False
         # Never steal arrows from a text field (search box, PIN entry, ...),
@@ -466,8 +470,6 @@ class _MacInputFilter(QObject):
         if p._mpv_seekable():
             if pressed:
                 p._on_seek_key_press(event)
-            else:
-                p._on_seek_key_release(event)
             return True
         # Non-seekable timeshift live edge: swallow the bare arrow so it doesn't
         # swap the channel (use Shift+arrow to step into the archive).
@@ -943,8 +945,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._seek_hold_dir = 0
         self._seek_hold_timer = QTimer(self)
         self._seek_hold_timer.setInterval(400)
-        self._seek_hold_timer.timeout.connect(
-            lambda: self._relative_seek(self._seek_hold_dir))
+        self._seek_hold_in: object = None       # the window the key was held in
+        self._seek_hold_timer.timeout.connect(self._seek_held)
         lay.addWidget(self.video, 1)
 
         self.bar = QWidget()
@@ -1748,7 +1750,16 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return  # the hold timer drives the continuous seek
         self._relative_seek(step)
         self._seek_hold_dir = step
+        self._seek_hold_in = QGuiApplication.focusWindow()
         self._seek_hold_timer.start()
+
+    def _seek_held(self) -> None:
+        """The arrow is still held: one step more. Not once the keys go to
+        another window: letting go is never told here then."""
+        if QGuiApplication.focusWindow() is not self._seek_hold_in:
+            self._seek_hold_timer.stop()
+            return
+        self._relative_seek(self._seek_hold_dir)
 
     def _on_seek_key_release(self, event) -> None:
         if not event.isAutoRepeat():
@@ -2164,6 +2175,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if why:
             log.warning("play: an address that is no stream (%s) is not opened", why)
             return False
+        self._seek_hold_timer.stop()        # an arrow held sought what played
         # The core, started now if it was not - before anything of this
         # stream is touched: starting it lets the event loop run, and a play
         # that arrived there (a second key press, a remote's command) ran
@@ -3686,6 +3698,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def stop(self) -> None:
+        self._seek_hold_timer.stop()
         self._gl_forget()
         self.set_now_playing(None)
         self.ab_loop_stop()

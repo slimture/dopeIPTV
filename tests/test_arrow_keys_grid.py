@@ -177,3 +177,83 @@ def test_the_window_leaves_a_grids_arrow_at_its_edge_alone(monkeypatch):
         assert handle(win, Qt.Key.Key_Left) is True and scrubbed == [True]
     finally:
         grid.close()
+
+
+class _Held:
+    """The player's own press, release and hold, on a film."""
+
+    def __init__(self):
+        from PyQt6.QtCore import QTimer
+
+        from dopeiptv.media.embedded import EmbeddedPlayer as P
+        self.current_url, self._seek_mode, self.seekable = "http://film", "vod", True
+        self.sought = []
+        for name in ("_on_seek_key_press", "_on_seek_key_release", "_seek_held"):
+            setattr(self, name, getattr(P, name).__get__(self))
+        self._seek_hold_timer = QTimer()
+        self._seek_hold_timer.setInterval(5)
+        self._seek_hold_timer.timeout.connect(self._seek_held)
+
+    def _mpv_seekable(self):
+        return self.seekable
+
+    def seek_step(self):
+        return 10
+
+    def _relative_seek(self, seconds):
+        self.sought.append(seconds)
+
+
+def _held(monkeypatch, focus=None):
+    filt = _filter(monkeypatch, focus)
+    filt._player = p = _Held()
+    assert filt._handle_seek_key(_key(QEvent.Type.KeyPress), True) is True
+    while len(p.sought) < 3:                    # the press, and the key held
+        app.processEvents()
+    return filt, p
+
+
+@pytest.mark.parametrize("meanwhile", ["ended", "stopped", "ctrl", "typing", "nothing"])
+def test_a_seek_stops_as_the_arrow_is_let_go_whatever_came_meanwhile(monkeypatch, meanwhile):
+    from PyQt6.QtWidgets import QLineEdit
+
+    from dopeiptv.media import embedded
+    filt, p = _held(monkeypatch)
+    mods = Qt.KeyboardModifier.NoModifier
+    if meanwhile == "ended":                    # the next title is not open yet
+        p.seekable = False
+    elif meanwhile == "stopped":
+        p.current_url = None
+    elif meanwhile == "ctrl":
+        mods = Qt.KeyboardModifier.ControlModifier
+    elif meanwhile == "typing":
+        box = QLineEdit()
+        monkeypatch.setattr(embedded.QApplication, "focusWidget", staticmethod(lambda: box))
+    filt._handle_seek_key(_key(QEvent.Type.KeyRelease, repeat=True), False)
+    assert p._seek_hold_timer.isActive()        # X11's own repeat is no letting go
+    filt._handle_seek_key(_key(QEvent.Type.KeyRelease, mods=mods), False)
+    assert not p._seek_hold_timer.isActive()
+
+
+def test_a_held_seek_ends_when_another_window_takes_the_keys(monkeypatch):
+    from dopeiptv.media import embedded
+    _filt, p = _held(monkeypatch)
+    n = len(p.sought)
+    monkeypatch.setattr(embedded, "QGuiApplication",
+                        types.SimpleNamespace(focusWindow=lambda: object()))
+    while p._seek_hold_timer.isActive():
+        app.processEvents()
+    assert len(p.sought) == n
+
+
+def test_a_new_title_and_a_stop_end_a_held_seek():
+    from dopeiptv.media.embedded import EmbeddedPlayer
+    p = EmbeddedPlayer()
+    try:
+        p._core_start = lambda: None            # no core: nothing is opened
+        for end in (lambda: p.play("http://192.0.2.1/2.mp4", "Next"), p.stop):
+            p._seek_hold_timer.start()
+            end()
+            assert not p._seek_hold_timer.isActive()
+    finally:
+        p.shutdown()
