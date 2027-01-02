@@ -337,6 +337,13 @@ def set_recordings(paired: sl.Paired, device: str, on: bool) -> sl.Device:
     return _set(paired, device, {"recordings": bool(on)})
 
 
+def set_download(paired: sl.Paired, device: str, on: bool) -> sl.Device:
+    """Whether device *device*'s app may keep files to play without the
+    server (``download``), as ``set_control``. An older server answers
+    INVALID."""
+    return _set(paired, device, {"download": bool(on)})
+
+
 def _set(paired: sl.Paired, device: str, change: dict[str, bool]) -> sl.Device:
     if device == paired.device:
         raise sl.LinkError(sl.SCOPE)

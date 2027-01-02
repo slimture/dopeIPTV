@@ -289,6 +289,8 @@ def show_devices(page: Any, out: IO[str]) -> None:
     rows = [("ID", "NAME", "KIND", "MAY", "KIDS", "LAST SEEN")]
     for d in _rows(items):
         scopes: list[Any] = d["scopes"] if isinstance(d.get("scopes"), list) else []
+        if d.get("download") is True:
+            scopes = [*scopes[:7], "download"]
         rows.append((_plain(d.get("id")), _plain(d.get("name")), _plain(d.get("kind")),
                      _plain(",".join(str(s) for s in scopes[:8])),
                      "yes" if d.get("kids") is True else "no", _plain(d.get("seen") or "-")))
@@ -378,16 +380,18 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
     dev = sub.add_parser("devices", help="the paired devices; revoke one, or say whether it "
                                          "may change this computer's channel, "
-                                         "record on the server or see its recordings")
+                                         "record on the server, see its recordings or "
+                                         "keep files")
     dev.add_argument("action", nargs="?", choices=("list", "revoke", "control", "record",
-                                                     "recordings"),
+                                                     "recordings", "download"),
                      default="list")
-    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control, record or "
-                                           "recordings for")
+    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control, record, "
+                                           "recordings or download for")
     dev.add_argument("onoff", nargs="?", choices=("on", "off"),
                      help="control: whether it may change this computer's channel; "
                           "record: whether it may schedule recordings on the server; "
-                          "recordings: whether it may see and play the server's recordings")
+                          "recordings: whether it may see and play the server's recordings; "
+                          "download: whether its app may keep files to play without the server")
     pair = sub.add_parser("pair", help="a code to pair a device with")
     pair.add_argument("action", choices=("new",))
     pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
@@ -450,7 +454,7 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             out.write(json.dumps(st, indent=2) + "\n")
         else:
             show_status(st, out)
-    elif args.command == "devices" and args.action in ("control", "record", "recordings"):
+    elif args.command == "devices" and args.action in ("control", "record", "recordings", "download"):
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id) or not args.onoff:
             raise CtlError("Name the device by its ID and say on or off: "
                            f"dopeiptvctl devices {args.action} <ID> on")
@@ -462,6 +466,7 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             out.write(f"{args.id} {'may' if on else 'may not'} "
                       + ("record on the server" if args.action == "record" else
                          "see the server's recordings" if args.action == "recordings" else
+                         "keep files to play without the server" if args.action == "download" else
                          "change this computer's channel") + " now.\n")
     elif args.command == "devices" and args.action == "revoke":
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id):

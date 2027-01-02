@@ -514,16 +514,31 @@ class Servable(Protocol):
     def ext(self) -> str: ...
 
 
+def file_tag(api: Any, path: str) -> Callable[[os.stat_result], str]:
+    """The strong ETag of the file at *path* as it is on the disk now: of its
+    size and time of change, under the key the ids are made with - it says
+    nothing of either."""
+    from .server_library import ids_of as library_ids
+    ids = library_ids(api)
+
+    def tag(st: os.stat_result) -> str:
+        return '"' + ids.of("", f"etag\n{st.st_size}\n{st.st_mtime_ns}\n{path}") + '"'
+    return tag
+
+
 def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
                mark: str | None = None, alive: Any = None,
                headers: dict[str, str] | None = None,
-               check: Callable[[int, os.stat_result], bool] | None = None) -> None:
+               check: Callable[[int, os.stat_result], bool] | None = None,
+               tag: Callable[[os.stat_result], str] | None = None) -> None:
     """The recording *item* to handler *h*: whole or the range asked; *ctype*
     its type where its extension does not say it (the library's HLS);
     *mark* the server's kind where *h* has no API (the Xtream output's);
     *alive*, asked every ALIVE_S while it is read, saying no ends it;
     *headers* more of them with the file (DLNA's, services/server_dlna.py).
-    *check* validates the open descriptor before sending even its length."""
+    *check* validates the open descriptor before sending even its length.
+    *tag* makes its ETag of the open descriptor: a range asked with an
+    ``If-Range`` that is not it gets the whole file."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     if check is not None:
         flags |= getattr(os, "O_NONBLOCK", 0)
@@ -536,10 +551,17 @@ def serve_file(h: Any, item: Servable, head: bool, ctype: str = "",
         if not stat.S_ISREG(st.st_mode) or (check is not None and not check(fd, st)):
             raise _api_error(404, "not_found", "no such recording")
         size = int(st.st_size)
-        want = read_range(h.headers.get("Range"), size)
+        etag = tag(st) if tag is not None else ""
+        asked = h.headers.get("If-Range") if etag else None
+        # The file changed since (or the client names it by a date, which this
+        # one never said): a part of it would not fit what the client has.
+        other = asked is not None and asked.strip() != etag
+        want = None if other else read_range(h.headers.get("Range"), size)
         from .server_api import SAFE_HEADERS
         base = {**SAFE_HEADERS, "X-dopeIPTV-Server":
                 mark if mark is not None else str(h.api.home.mark)}
+        if etag:
+            base["ETag"] = etag
         if h.close_connection:
             base["Connection"] = "close"
         ctype = (ctype or TYPES.get(item.ext) or mimetypes.types_map.get(item.ext)
@@ -985,15 +1007,23 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             h._send(200, page)
             return True
         rid, _, what = rest.partition("/")
-        if not _RID.fullmatch(rid) or what not in ("", "file", "play", "thumbnail"):
+        words = what == "subtitles" or what.startswith("subtitles/")
+        if not _RID.fullmatch(rid) or not (words or what in ("", "file", "play", "thumbnail")):
             raise _api_error(404, "not_found", "no such thing")
         if what == "file":
             h._only(method, "GET", "HEAD")
             item = seen_recording(api, dev, rid)
             with api.home.media_traffic.reading(h, dev, "recording",
                                                 Played(item.path, item.title)):
-                serve_file(h, item, head=method == "HEAD", 
-                           alive=_still_yours(h, dev, item.path))
+                serve_file(h, item, head=method == "HEAD",
+                           alive=_still_yours(h, dev, item.path),
+                           tag=file_tag(api, item.path))
+            return True
+        if words:
+            item = seen_recording(api, dev, rid)
+            from . import server_library
+            server_library.subtitles(h, method, item.path, os.path.dirname(item.path),
+                                     f"/api/v1/recordings/{rid}/subtitles", what[len("subtitles/"):])
             return True
         if what == "thumbnail":
             h._only(method, "GET", "HEAD")

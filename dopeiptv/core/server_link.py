@@ -1292,6 +1292,8 @@ class Device:
     scopes: tuple[str, ...]
     kids: bool
     seen: str
+    #: Whether its app may keep files; None from a server too old to say.
+    download: bool | None = None
 
 
 def read_devices(answer: Any) -> tuple[list[Device], str | None]:
@@ -1308,7 +1310,8 @@ def read_devices(answer: Any) -> tuple[list[Device], str | None]:
                           sd.clean_kind(d.get("kind")), sd.clean_scopes(d.get("scopes")),
                           d.get("kids") is True,
                           seen if isinstance(seen, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", seen)
-                          else ""))
+                          else "",
+                          d["download"] if isinstance(d.get("download"), bool) else None))
     return out, _cursor(answer)
 
 

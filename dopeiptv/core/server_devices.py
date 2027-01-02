@@ -112,6 +112,8 @@ LADDER = ("watch", "record", "admin")
 CONTROL = "control"
 #: Seeing and playing the server's recordings (services/server_rec.py).
 RECORDINGS = "recordings"
+#: Whether a device nobody has chosen for may keep files (``Device.downloads``).
+DOWNLOAD_FROM_START = False
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
          "metrics", "subsonic", "browser", "other")
 #: A web browser paired with the web player (services/web_player.py).
@@ -325,6 +327,14 @@ def may_get_recordings(dev: Any) -> bool:
     return not dev.kids and "watch" in dev.scopes
 
 
+def may_get_download(dev: Any) -> bool:
+    """Whether the admin may say if device *dev* may keep files: one that
+    watches or records, a child's too - never a web browser, a login, nor an
+    admin (which could say it of itself)."""
+    return dev.kind != BROWSER and "admin" not in dev.scopes and \
+        any(s in ("watch", "record") for s in dev.scopes)
+
+
 def today(clock: Callable[[], float] = time.time) -> str:
     """The day as ``seen`` keeps it (UTC)."""
     return datetime.fromtimestamp(clock(), timezone.utc).strftime("%Y-%m-%d")
@@ -346,6 +356,9 @@ class Device:
     #: and the stamp of its PIN then ("" for none): "" when none was chosen.
     viewer: str = ""
     viewer_pin: str = ""
+    #: Whether its app may keep files to play without the server, as the
+    #: admin chose: None where nobody has (``downloads``).
+    download: bool | None = None
     #: The one this computer's dopeiptvctl holds (services/server_api.py):
     #: never stored, never listed.
     local: bool = field(default=False, compare=False)
@@ -355,7 +368,16 @@ class Device:
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "scopes": list(told(self.scopes)), "kids": self.kids, "created": self.created,
                 "seen": self.seen or None, "profile": self.profile or None,
-                "viewer": self.viewer or None}
+                "viewer": self.viewer or None, "download": self.downloads()}
+
+    def downloads(self) -> bool:
+        """Whether its app offers to keep files - a wish the app follows, no
+        lock: what a device may watch it can read whole anyway."""
+        if "admin" in self.scopes:
+            return True
+        if not may_get_download(self):
+            return False
+        return DOWNLOAD_FROM_START if self.download is None else self.download
 
     def stored(self) -> dict[str, Any]:
         out = {"id": self.id, "name": self.name, "kind": self.kind,
@@ -364,6 +386,8 @@ class Device:
                "profile": self.profile}
         if self.viewer:
             out.update(viewer=self.viewer, viewer_pin=self.viewer_pin)
+        if self.download is not None:
+            out["download"] = self.download
         return out
 
     def may(self, need: str) -> bool:
@@ -403,8 +427,10 @@ def parse_one(obj: Any) -> Device | None:
     viewer = viewer if not kids and isinstance(viewer, str) and _PROFILE.fullmatch(viewer) \
         and any(s in LADDER for s in scopes) else ""
     stamp = stamp if viewer and isinstance(stamp, str) and _STAMP.fullmatch(stamp) else ""
+    download = obj.get("download")
     return Device(did, name or "Device", clean_kind(obj.get("kind")), scopes, kids, digest,
-                  created, seen, profile, viewer, stamp)
+                  created, seen, profile, viewer, stamp,
+                  download if isinstance(download, bool) else None)
 
 
 def parse_devices(raw: Any) -> list[Device]:
@@ -653,6 +679,23 @@ class DeviceStore:
                     raise ValueError("only a device that watches, and is no child's, is asked")
                 rest = [s for s in d.scopes if s != RECORDINGS]
                 have[i] = replace(d, scopes=clean_scopes([*rest, RECORDINGS] if on else rest))
+                if have[i] != d:
+                    self._write(have)
+                return have[i]
+        return None
+
+    def set_download(self, did: str, on: bool) -> Device | None:
+        """Whether the device's app may keep files (``Device.downloads``),
+        as the admin chose: its record now, or None for no such device.
+        ValueError for one it is not asked of (``may_get_download``)."""
+        with self.lock:
+            have = self.devices()
+            for i, d in enumerate(have):
+                if d.id != did:
+                    continue
+                if not may_get_download(d):
+                    raise ValueError("only a device that watches, and is no browser, is asked")
+                have[i] = replace(d, download=bool(on))
                 if have[i] != d:
                     self._write(have)
                 return have[i]

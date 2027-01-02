@@ -352,6 +352,19 @@ before. Each adult device paired before this right existed was given it once,
 as the server first ran with it. A client shows the recordings where
 `capabilities` names `recordings`, and reads `info` again on a `403 scope`.
 
+"May download" is no scope but a field of the device, `download`, told in
+`info`'s `device`, `devices/self` and the list: whether its app offers to
+keep films, episodes, videos and recordings to play without the server. An
+admin changes it for each device (`{"download": true|false}`, `dopeiptvctl
+devices download <ID> on|off`), a child's too; always `true` for an `admin`,
+always `false` for a web browser or a login (`422` for the three). Off until
+an admin turns it on. It is a rule the apps follow, **not a protection**:
+what a device may watch it can read whole anyway, so the server refuses
+nothing by it, and no text may say that it does. A client offers downloads
+where `capabilities` names `downloads` and `download` is `true`; no field is
+a server too old, and no downloads. What an app has kept already when it is
+turned off stays on the device.
+
 `watch` ⊂ `record` ⊂ `admin`; `admin` holds `control` too; `metrics` and
 `xtream` open nothing else.
 A device marked **kids** gets what a TV in a child's room gets today and
@@ -853,6 +866,7 @@ next `info` (the desktop: `core/server_link.learn`).
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
 | `PATCH /api/v1/devices/<id>` `{"record": true}` | `admin` | `200` the device: whether it may schedule recordings on the server (6.3) |
 | `PATCH /api/v1/devices/<id>` `{"recordings": true}` | `admin` | `200` the device: whether it may see and play the recordings (6.3) |
+| `PATCH /api/v1/devices/<id>` `{"download": true}` | `admin` | `200` the device: whether its app offers to keep files (6.3) |
 | `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may control what the server's window plays (9.4); `422` for a kids device or a login |
 | `GET /api/v1/devices/self` | any | this device |
 | `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
@@ -997,7 +1011,8 @@ looked at. (`logo` is `null` when there is none.)
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/recordings?folder=` | `recordings` | a page of recordings, each with `hidden` for an `admin` alone |
-| `GET /api/v1/recordings/<id>/file` | `recordings` | the file, with `Range` |
+| `GET /api/v1/recordings/<id>/file` | `recordings` | the file, with `Range`, `ETag` and `If-Range` (19.8) |
+| `GET /api/v1/recordings/<id>/subtitles`, `…/subtitles/sN.vtt` | `recordings` | the subtitle files beside it, without a play (19.8) |
 | `GET /api/v1/recordings/<id>/thumbnail` | `recordings` | a JPEG frame (10.2) |
 | `PATCH /api/v1/recordings/<id>` `{"hidden": true}` | `admin` | `200` the recording: hidden from every device but an admin's, or shown again (10.2) |
 | `DELETE /api/v1/recordings/<id>` | `admin` | `204` |
@@ -3163,7 +3178,8 @@ also keeps where each file got to (19.5).
 | `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5), and its `plot` and `minutes` where its NFO or TVmaze says them; the series' details (below) |
 | `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with its details (below) and `resume` (19.5) |
 | `GET /api/v1/library/items/<id>/backdrop`, `…/series/<id>/backdrop` (`HEAD` too) | `watch` | the wide picture behind its page as `image/jpeg`, at most 1280 pixels a side: `<file>-fanart` beside a film, `fanart` in its own or its show's folder, else the one TMDB has; `503` and `404` as for a poster |
-| `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type and `Content-Length` - also how the desktop downloads it (19.4); a read ends once the device is revoked, its token replaced, or the file no longer shared with it |
+| `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type and `Content-Length` - also how the desktop downloads it (19.4); a read ends once the device is revoked, its token replaced, or the file no longer shared with it; with `ETag` and `If-Range` (19.8) |
+| `GET /api/v1/library/items/<id>/subtitles`, `…/subtitles/sN.vtt` | `watch` | the subtitle files beside it, without a play (19.8) |
 | `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side, else the one TMDB has of the title; `503` with `Retry-After` for one that cannot be had now (its folder or its host does not answer); `404` for none |
 | `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
 | `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
@@ -3467,6 +3483,34 @@ Local files. For a recording that names a channel, a non-admin device
 needs the server to have already loaded that source's channel list.
 The server reapplies its current filters to that list. These routes
 never contact a provider.
+
+### 19.8 Keeping a file: downloads
+
+A device's app may keep a film, an episode, a video or a recording to play
+without the server, where `capabilities` names `downloads` and the device's
+`download` is `true` (6.3). Every request carries the device's token in its
+header, as all others; no address has a key in it.
+
+- **The file** is `GET library/items/<id>/file` or `recordings/<id>/file`:
+  the file as it is, never converted. `HEAD` says its size and type first.
+- **Going on after a stop.** Both answer with a strong `ETag`: 20 hex digits
+  that change with the file's size or time of change and say neither. Ask for the
+  rest with `Range: bytes=<have>-` and `If-Range: <the ETag, quotes and all>`:
+  `206` with the rest where the file is the same, `200` with the **whole**
+  file where it has changed - throw away what you have. `416` where nothing
+  is left to fetch. A date in `If-Range` always gives the whole file.
+- **Its subtitles.** `GET …/<id>/subtitles` answers `{"items": [{"id": "s0",
+  "lang": "sv", "name": "Swedish", "forced": false, "sdh": false, "from":
+  "beside", "url": "/api/v1/library/items/<id>/subtitles/s0.vtt"}]}` - the
+  files beside it, as a play lists them (19.6); `url` is the whole file as
+  WebVTT in UTF-8 (`HEAD` too). The numbers are the list's own: fetch the
+  files right after it. An empty list where there are none. The text tracks
+  inside the file come with the file.
+- **One at a time.** An app fetches one file at a time, and waits while the
+  same device plays from the server.
+- **Errors**: `404` the file is gone or no longer shared; `403` `scope` or
+  `kids`; a read ends when the device is revoked. What is kept is the app's.
+- A provider's films and series are not kept through the server.
 
 ## 20. Music on the home server
 

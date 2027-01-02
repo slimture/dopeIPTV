@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 import pytest
@@ -266,3 +267,31 @@ def test_what_is_shared_is_this_computer_s_alone():
     for key in sl.KEYS:
         assert not sync.syncable(key), key
         assert backup.left_out(key), key
+
+
+def test_a_file_s_download_goes_on_only_while_the_file_is_the_same(shared):
+    api, _s, media, _k = shared
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    assert "downloads" in c.call("GET", "/api/v1/info")[2]["capabilities"]
+    heat = c.call("GET", "/api/v1/library/films")[2]["items"][0]
+    at = f"/api/v1/library/items/{heat['id']}/file"
+    path = media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv"
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    status, headers, _b = _get(api, token, at)
+    tag = headers["ETag"]
+    assert status == 200 and re.fullmatch(r'"[0-9a-f]{20}"', tag)
+    part = {"Range": "bytes=3990-"}
+    status, headers, body = _get(api, token, at, {**part, "If-Range": tag})
+    assert (status, len(body), headers["ETag"]) == (206, 10, tag)
+    assert _get(api, token, at, part)[0] == 206, "without If-Range as before"
+    for other in ('"' + "0" * 20 + '"', "W/" + tag, "Tue, 14 Nov 2023 22:13:20 GMT", ""):
+        status, headers, body = _get(api, token, at, {**part, "If-Range": other})
+        assert status == 200 and len(body) == 4000 and "Content-Range" not in headers, other
+    # The same size, written again: another file.
+    path.write_bytes(b"J" * 4000)
+    status, headers, body = _get(api, token, at, {**part, "If-Range": tag})
+    assert status == 200 and body == b"J" * 4000 and headers["ETag"] != tag
+    status, headers, _b = _get(api, token, at, {"Range": "bytes=4000-",
+                                               "If-Range": headers["ETag"]})
+    assert status == 416

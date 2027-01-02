@@ -1394,21 +1394,22 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
 # -- the file and its picture ----------------------------------------------------------------
 
 def serve(h: Any, it: Item, head: bool,
-          alive: Callable[[], bool] | None = None) -> None:
+          alive: Callable[[], bool] | None = None, tagged: bool = False) -> None:
     """The file *it* to handler *h*: only inside its shared folder by every
     spelling, never through a link, whole or one range; *alive* asked as it
-    is read, a no ending it."""
+    is read, a no ending it; *tagged* with its ETag."""
     from ..core.recording import _inside
     from . import server_rec
     snap = shelf_of(h.api)
     folder = snap.snapshot().folder(it.fid) if snap is not None else None
     if folder is None or not _inside(folder.path, it.path):
         raise _api_error(404, "not_found", "no such file")
+    tag = server_rec.file_tag(h.api, it.path) if tagged else None
     if it.kind == "song":
         from .server_music import mime
-        server_rec.serve_file(h, it, head, ctype=mime(it.ext), alive=alive)
+        server_rec.serve_file(h, it, head, ctype=mime(it.ext), alive=alive, tag=tag)
     else:
-        server_rec.serve_file(h, it, head, alive=alive)
+        server_rec.serve_file(h, it, head, alive=alive, tag=tag)
 
 
 def still_yours(h: Any, dev: Any, iid: str) -> Callable[[], bool]:
@@ -1715,8 +1716,6 @@ def _beside_cues(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
     """The cues of the file beside a play's file, read once: inside its
     shared folder - a recording's in the recording's own - by every
     spelling, never through a link."""
-    from ..core.recording import _inside
-    from . import server_subtitles as ss
     if t.cues is not None:
         return t.cues
     if _is_recording(play):
@@ -1727,13 +1726,35 @@ def _beside_cues(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
         _s, it = _item(api, owner, play.iid)
         folder = shelf.snapshot().folder(it.fid) if shelf is not None else None
         root = folder.path if folder is not None else ""
-    if not root or not _inside(root, t.path):
-        raise _api_error(404, "not_found", "no such subtitles")
-    data = ss.read_file(t.path)
+    t.cues = _cues_of(root, t)
+    return t.cues
+
+
+def _cues_of(root: str, t: Any) -> tuple[Any, ...]:
+    """The cues of the subtitle file *t*, inside *root* by every spelling."""
+    from ..core.recording import _inside
+    from . import server_subtitles as ss
+    data = ss.read_file(t.path) if root and _inside(root, t.path) else None
     if data is None:
         raise _api_error(404, "not_found", "no such subtitles")
-    t.cues = ss.parse(ss.decode(data), t.kind)
-    return t.cues
+    return ss.parse(ss.decode(data), t.kind)
+
+
+def subtitles(h: Any, method: str, path: str, root: str, here: str, name: str) -> None:
+    """The subtitle files beside the file at *path* without a play, for a
+    device that keeps it: their list (*name* ""), or one of them whole as
+    WebVTT; *here* the address of the list, *root* the folder they must be in."""
+    from . import server_subtitles as ss
+    h._only(method, "GET", "HEAD") if name else h._only(method, "GET")
+    tracks = ss.tracks_for(path)
+    if not name:
+        h._send(200, {"items": [ss.view(t, f"{here}/{t.id}.vtt") for t in tracks]})
+        return
+    m = ss.FILE_NAME.fullmatch(name)
+    t = ss.track_by(tracks, m.group(1)) if m else None
+    if t is None:
+        raise _api_error(404, "not_found", "no such subtitles")
+    serve_text(h, ss.whole(_cues_of(root, t)), method == "HEAD", ss.VTT_TYPE)
 
 
 def _inside_cues(play: Any, t: Any) -> tuple[Any, ...]:
@@ -2006,7 +2027,12 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         h._only(method, "GET", "HEAD")
         _shelf, it = _item(api, dev, bits[1])
         with api.home.media_traffic.reading(h, dev, "library", played(api, it)):
-            serve(h, it, method == "HEAD", alive=still_yours(h, dev, it.iid))
+            serve(h, it, method == "HEAD", alive=still_yours(h, dev, it.iid), tagged=True)
+    elif len(bits) in (3, 4) and bits[0] == "items" and bits[2] == "subtitles":
+        shelf, it = _item(api, dev, bits[1])
+        folder = shelf.snapshot().folder(it.fid)
+        subtitles(h, method, it.path, folder.path if folder is not None else "",
+                  f"/api/v1/library/items/{it.iid}/subtitles", bits[3] if len(bits) == 4 else "")
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "backdrop":
         h._only(method, "GET", "HEAD")
         backdrop(h, bits[0], bits[1], method, dev)

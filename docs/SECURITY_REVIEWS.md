@@ -2929,3 +2929,13 @@ One new host kind: `api.tvmaze.com`, and `static.tvmaze.com` for its pictures.
 
 The transparency page names the two hosts when the version with it is
 released. No new secret or dependency.
+
+## January 2027 - the home server's files kept by a paired device (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| A file's ETag | Its size and time of change could be read from it | low | An HMAC of both and the path under the server's own key, 20 hex digits; told only to a device that may read the file |
+| Subtitles without a play | Another way to the files beside a video | low | The same checks as a play's: the title must be one the device sees, the file a plain one inside the shared folder (a recording's in its own), never through a link, 4 MB at most; named by a number, never a path |
+| "May download" | Could be taken for a protection | info | It is a rule the apps follow: a device that may watch a file can read it whole. The design says so, and that no text may claim more |
+
+No new host, secret or dependency.

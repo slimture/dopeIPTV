@@ -179,10 +179,12 @@ LOCAL_FILE = "local.json"
 LOCAL_PREFIX = "dpl1_"
 LOCAL_ID = "local"
 #: What the server can do, for ``info`` with a token (grows with the steps).
+#: ``downloads``: a file's ETag and If-Range, its subtitles without a play and
+#: a device's ``download``, all three.
 #: ``channel_supersede``: a device's newest change of channel wins, so it need
 #: not wait for the one before it (server_sessions' ``_supersede``).
 CAPABILITIES = ("watch", "sessions", "logos", "guide", "guide_now", "gzip",
-                "channel_supersede")
+                "channel_supersede", "downloads")
 SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"}
@@ -1692,6 +1694,20 @@ class ApiServer:
                  "" if on else "not ", by.name)
         return got
 
+    def set_download(self, did: str, on: bool, by: sd.Device) -> sd.Device:
+        """Whether device *did*'s app may keep files, as the admin *by*
+        chose: its record now. 404 for no such device, 422 for one it is not
+        asked of."""
+        try:
+            got = self.store.set_download(did, on)
+        except ValueError as e:
+            raise ApiError(422, "invalid", str(e), field="download") from e
+        if got is None:
+            raise ApiError(404, "not_found", "no such device")
+        log.info("server: %s may %skeep files now (by %s)", got.name,
+                 "" if on else "not ", by.name)
+        return got
+
     # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
     def new_credential(self, kind: Any, name: Any, kids: Any = False, profile: Any = "",
                        by: str = "") -> dict[str, Any]:
@@ -2480,12 +2496,12 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self._only(method, "DELETE", "PATCH")
             if method == "PATCH":
                 # "May control what plays on the server computer", "May record on
-                # the server" or "May see recordings", one at a time, changed after pairing by the admin
-                # (never a device on its own behalf).
+                # the server", "May see recordings" or "May download", one at
+                # a time, changed after pairing by the admin (never a device on its own behalf).
                 self._need(dev, "admin")
                 body = self._read_body() or {}
                 changes = {"record": api.set_record, "recordings": api.set_recordings,
-                           "control": api.set_control}
+                           "download": api.set_download, "control": api.set_control}
                 what = next((k for k in changes if k in body), "control")
                 if not isinstance(body.get(what), bool) or set(body) != {what}:
                     raise ApiError(422, "invalid", f"{what} is true or false", field=what)

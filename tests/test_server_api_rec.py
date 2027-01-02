@@ -949,3 +949,57 @@ def test_a_shared_folder_gives_no_hidden_recording_either(tmp_path):
     assert lib._plain([it]) == [it]
     assert RecordingManager.__new__(RecordingManager).set_hidden(str(path), True)
     assert lib._plain([it]) == [] and lib._hidden(str(path))
+
+
+def test_a_recording_kept_by_a_device_has_its_etag_and_its_subtitles(rec, tmp_path):
+    _home, api, _fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.ts")
+    _old(root / "a.sv.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHej\n")
+    token, _d = _pair(api, SEES)
+    only, _o = _pair(api, "watch")
+    rid = Client(api, token).call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    at = f"/api/v1/recordings/{rid}"
+    mine = {"Authorization": f"Bearer {token}"}
+    status, headers, _b = _raw(api, "HEAD", f"{at}/file", mine)
+    tag = headers["ETag"]
+    assert status == 200
+    part = {**mine, "Range": "bytes=10-"}
+    assert _raw(api, "GET", f"{at}/file", {**part, "If-Range": tag})[0] == 206
+    os.utime(root / "a.ts", (1_600_000_000, 1_600_000_000))
+    assert _raw(api, "GET", f"{at}/file", {**part, "If-Range": tag})[0] == 200
+    status, _h, got = Client(api, token).call("GET", f"{at}/subtitles")
+    assert status == 200 and [t["lang"] for t in got["items"]] == ["sv"]
+    status, _h, body = _raw(api, "GET", got["items"][0]["url"], mine)
+    assert status == 200 and b"Hej" in body
+    other = Client(api, only)
+    assert _code(other.call("GET", f"{at}/subtitles")) == (403, "scope")
+    assert other.call("GET", f"{at}/subtitles/s0.vtt")[0] == 403
+    for bad in ("subtitles/s1.vtt", "subtitles/a.sv.srt", "subtitlesx", "subtitles/s0.vtt/x"):
+        assert _raw(api, "GET", f"{at}/{bad}", mine)[0] == 404, bad
+
+
+def test_the_admin_says_whose_app_may_keep_files(rec):
+    from dopeiptv.core import server_devices as sd
+    _home, api, _fake, _p = rec
+    admin, aid = _pair(api, "admin", kind="desktop")
+    token, did = _pair(api, "watch")
+    _k, kid = _pair(api, "watch", kids=True)
+    c, w = Client(api, admin), Client(api, token)
+    path = f"/api/v1/devices/{did}"
+    me = lambda who: who.call("GET", "/api/v1/devices/self")[2]["download"]  # noqa: E731
+    assert me(w) is sd.DOWNLOAD_FROM_START and me(c) is True
+    assert w.call("PATCH", path, {"download": True})[0] == 403, "never by itself"
+    for bad in ({"download": 1}, {"download": True, "control": True}):
+        assert c.call("PATCH", path, bad)[0] == 422, bad
+    for on in (True, False):
+        assert c.call("PATCH", path, {"download": on})[2]["download"] is on
+        assert w.call("GET", "/api/v1/info")[2]["device"]["download"] is on
+        assert next(d for d in sd.parse_devices(api.store.settings.value(sd.K_DEVICES))
+                    if d.id == did).download is on, "kept"
+    assert c.call("PATCH", f"/api/v1/devices/{kid}", {"download": True})[2]["download"] is True
+    browser = api.store.add_browser("Laptop", False, "", "ab" * 32)
+    login = api.store.add_login("Kodi")[0]
+    for other in (aid, browser.id, login.id):
+        assert c.call("PATCH", f"/api/v1/devices/{other}", {"download": True})[0] == 422
+    assert c.call("PATCH", "/api/v1/devices/d_" + "0" * 16, {"download": True})[0] == 404

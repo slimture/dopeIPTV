@@ -387,3 +387,32 @@ def test_the_master_of_sounds_of_two_formats_names_each_track_once():
            '#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="audio-2"\nindex.m3u8\n')
     said = ss.master(own, [ss.Track("s0", "sv", "Swedish", False, False, False, ss.BESIDE)], 5)
     assert said.count("TYPE=SUBTITLES") == 1 and said.count(f'SUBTITLES="{ss.GROUP}"') == 2
+
+
+def test_the_files_beside_are_had_without_a_play_for_a_device_that_keeps_the_film(
+        subs_library, tmp_path):
+    api, films = subs_library
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    here = f"/api/v1/library/items/{_film(api, token, 'Plain')['id']}/subtitles"
+    status, _h, got = c.call("GET", here)
+    assert status == 200 and got == {"items": [
+        {"id": "s0", "lang": "sv", "name": "Swedish", "forced": False, "sdh": False,
+         "from": "beside", "url": f"{here}/s0.vtt"}]}
+    mine = {"Authorization": f"Bearer {token}"}
+    status, headers, data = _raw(api, "GET", f"{here}/s0.vtt", mine)
+    assert status == 200 and headers["Content-Type"] == ss.VTT_TYPE
+    assert data.decode().startswith("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n")
+    assert _raw(api, "HEAD", f"{here}/s0.vtt", mine)[0] == 200
+    assert _raw(api, "GET", f"{here}/s0.vtt")[0] == 401, "never without the token"
+    for bad in ("s1.vtt", "s0.srt", "Plain.2021.sv.srt", "..%2fx.vtt", "s0.vtt/x"):
+        assert _raw(api, "GET", f"{here}/{bad}", mine)[0] == 404, bad
+    # A file swapped for a link out of the folder is never read.
+    secret = tmp_path / "secret.srt"
+    secret.write_text(SRT)
+    beside = films / "Plain.2021.sv.srt"
+    beside.unlink()
+    beside.symlink_to(secret)
+    assert _raw(api, "GET", f"{here}/s0.vtt", mine)[0] == 404
+    beside.unlink()
+    assert c.call("GET", here)[2] == {"items": []}
