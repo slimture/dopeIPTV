@@ -207,6 +207,10 @@ class CastHub:
     def seek(self, seconds: float) -> None:
         self._current.seek(seconds)
 
+    def seek_plays(self) -> bool:
+        """A paused picture plays again once it is moved."""
+        return bool(getattr(self._current, "SEEK_PLAYS", False))
+
     def starting(self) -> bool:
         """A cast is on its way to a device."""
         return self.turn.busy()

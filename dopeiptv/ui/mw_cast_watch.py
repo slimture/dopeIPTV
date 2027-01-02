@@ -211,6 +211,20 @@ class _CastWatchMixin:
         waiting = getattr(getattr(self, "cast", None), "waiting_for_route", None)
         return bool(self._cast_on_airplay() and callable(waiting) and waiting())
 
+    #: How long after a seek the receiver's own word is from after it.
+    CAST_SOUGHT_S = 4.0
+
+    def _cast_seek_seen(self, ph: str) -> None:
+        """Moved while paused: a TV, a Kodi or an Apple TV may stay paused or
+        play on from there, and its own state says which."""
+        at = getattr(self, "_cast_sought_at", None)
+        if at is None or time.monotonic() - at < self.CAST_SOUGHT_S:
+            return
+        if ph == cast_watch.PLAYING:
+            self._cast_plays_on()
+        elif ph == cast_watch.PAUSED:
+            self._cast_sought_at = None
+
     def _cast_card_tick(self) -> None:
         """The cast's tick, after the position: the watchdog asked, the
         card's state, the skips and which rows show."""
@@ -219,6 +233,7 @@ class _CastWatchMixin:
         watch = self._cast_watch()
         raw = str(getattr(getattr(self, "cast", None), "state", "") or "")
         ph = cast_watch.phase(raw)
+        self._cast_seek_seen(ph)
         held = getattr(self, "_cast_paused_at", None) is not None or self._cast_waiting_route()
         what = watch.tick(time.monotonic(), ph, held=held, busy=self._cast_busy())
         self._cast_watch_said(what, watch, raw)
@@ -362,7 +377,9 @@ class _CastWatchMixin:
         ctx["_recovering"] = True
         if ctx.get("sid") is not None:
             if ctx.get("archive_from") is not None:
-                self._cast_from_moment(self._cast_moment())
+                when = self._cast_moment()
+                self._cast_plays_on()
+                self._cast_from_moment(when)
             else:
                 self._cast_go_live(settle=True)
             return

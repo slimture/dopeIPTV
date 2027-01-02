@@ -660,3 +660,64 @@ def test_a_wide_pane_centres_the_content_and_a_narrow_one_grows_taller():
     narrow = _laid_out(300)
     assert narrow.art.width() == cc.POSTER_N[0]          # the smaller picture
     narrow.close()
+
+
+# -- a paused title moved on the TV ---------------------------------------------------------
+
+def _paused_film(state, seek_plays):
+    w = _window("movie", state=state, duration=888.0)
+    w.cast.bridged = lambda: False
+    w.cast.seek_plays = lambda: seek_plays
+    w.cast.calls = []
+    for name in ("pause", "resume", "seek"):
+        setattr(w.cast, name, lambda *a, n=name: w.cast.calls.append(n))
+    w._toggle_cast_pause()
+    assert w._cast_paused_at is not None and w.cast_bar_pause.glyph == "play"
+    return w
+
+
+def test_a_chromecast_moved_while_paused_plays_and_the_button_says_so():
+    from dopeiptv.providers.casting import CastHub
+    from dopeiptv.providers.chromecast import ChromecastManager
+    from dopeiptv.providers.dlna import DlnaManager
+    for manager, plays in ((ChromecastManager, True), (DlnaManager, False)):
+        hub = type("Hub", (), {"_current": manager, "seek_plays": CastHub.seek_plays})()
+        assert hub.seek_plays() is plays
+    w = _paused_film("PAUSED/None", True)
+    w._cast_seek(500.0)
+    assert w._cast_paused_at is None and w.cast_bar_pause.glyph == "pause"
+    w._toggle_cast_pause()          # the next press pauses it, at once
+    assert w._cast_paused_at is not None
+
+
+def test_another_kind_of_tv_moved_while_paused_says_itself_what_it_does():
+    for state, paused in (("PAUSED/None", True), ("PLAYING/None", False)):
+        w = _paused_film(state, False)
+        w._cast_seek_seen("playing")
+        assert w._cast_paused_at is not None, "no seek: what it says is from before the pause"
+        w.CAST_SOUGHT_S = 1000.0
+        w._cast_seek(500.0)
+        w._cast_card_tick()
+        assert w._cast_paused_at is not None, "its state may be from before the seek"
+        w.CAST_SOUGHT_S = 0.0
+        w._cast_card_tick()
+        assert (w._cast_paused_at is not None) is paused, state
+        assert w.cast_bar_pause.glyph == ("play" if paused else "pause")
+
+
+def test_a_paused_title_sent_again_plays(sync_runs):
+    w = _paused_film("PAUSED/None", False)
+    w._recast_with(None, None, settle=True)
+    assert w.cast.casts and w._cast_paused_at is None
+    assert w.cast_bar_pause.glyph == "pause"
+
+
+def test_a_paused_channel_out_of_the_archive_tried_again_plays_from_there():
+    from datetime import timedelta
+    w = _window("live")
+    w._cast_ctx["archive_from"] = datetime.now() - timedelta(hours=1)
+    sent = []
+    w._cast_from_moment = sent.append
+    w._cast_paused_at = datetime.now() - timedelta(minutes=5)
+    w._cast_restart(w._cast_ctx)
+    assert len(sent) == 1 and w._cast_paused_at is None

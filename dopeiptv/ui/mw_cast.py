@@ -1549,7 +1549,7 @@ class _CastMixin(_CastMomentMixin):
         if not ctx.get("_counted"):
             ctx["_counted"] = True
             self._cast_behind = 0.0
-            self._cast_paused_at = None
+            self._cast_paused_at = self._cast_sought_at = None
             self._cast_began(ctx)
         self.cast_bar_pause.set_glyph(
             "play" if getattr(self, "_cast_paused_at", None) is not None else "pause")
@@ -2301,6 +2301,12 @@ class _CastMixin(_CastMomentMixin):
         if self.cast.bridged() and not playlist:
             self._recast_with(ctx.get("audio"), ctx.get("subs"), start=to)
         else:
+            # A Chromecast plays on from there; another kind may stay paused,
+            # and what it does then is seen (mw_cast_watch._cast_seek_seen).
+            if getattr(self.cast, "seek_plays", lambda: False)():
+                self._cast_plays_on()
+            elif getattr(self, "_cast_paused_at", None) is not None:
+                self._cast_sought_at = time.monotonic()
             threading.Thread(target=lambda: self.cast.seek(to),
                              daemon=True).start()
 
@@ -2424,8 +2430,12 @@ class _CastMixin(_CastMomentMixin):
             ctx["feed"], settle, more = new, settle or new is None, {"feed": new} if new is not None else {}
         elif feed is not None:
             # The pieces again, from the moment on the TV, with the track.
-            self._cast_from_moment(self._cast_moment())
+            when = self._cast_moment()
+            self._cast_plays_on()
+            self._cast_from_moment(when)
             return
+        # Sent again it plays, whatever it was before.
+        self._cast_plays_on()
         log.info("cast: switching tracks and picking up at %d s", at)
         title = ctx.get("title") or "dopeIPTV"
         self._cast_send(
@@ -2443,6 +2453,18 @@ class _CastMixin(_CastMomentMixin):
             lambda _n: self.show_cast_strip(device, title),
             self._cast_send_failed)
 
+    def _cast_plays_on(self) -> None:
+        """A paused cast plays again: the button and the card say so."""
+        if getattr(self, "_cast_paused_at", None) is None:
+            return
+        # However long that was, the picture is now that much further
+        # behind the broadcast, and stays there.
+        self._cast_behind = getattr(self, "_cast_behind", 0.0) + (
+            datetime.now() - self._cast_paused_at).total_seconds()
+        self._cast_paused_at = self._cast_sought_at = None
+        self.cast_bar_pause.set_glyph("pause")
+        getattr(self, "_cast_card_state", lambda: None)()
+
     def _toggle_cast_pause(self) -> None:
         """Hold the picture on the TV, and let it go again.
 
@@ -2458,16 +2480,10 @@ class _CastMixin(_CastMomentMixin):
         would be the only way to answer it.
         """
         if self._cast_paused_at is not None:
-            # However long that was, the picture is now that much further
-            # behind the broadcast, and stays there.
-            self._cast_behind = getattr(self, "_cast_behind", 0.0) + (
-                datetime.now() - self._cast_paused_at).total_seconds()
-            self._cast_paused_at = None
-            self.cast_bar_pause.set_glyph("pause")
+            self._cast_plays_on()
             threading.Thread(target=self.cast.resume, daemon=True).start()
-            getattr(self, "_cast_card_state", lambda: None)()
             return
-        self._cast_paused_at = datetime.now()
+        self._cast_paused_at, self._cast_sought_at = datetime.now(), None
         self.cast_bar_pause.set_glyph("play")
         getattr(self, "_cast_card_state", lambda: None)()
         self._cast_room_set()

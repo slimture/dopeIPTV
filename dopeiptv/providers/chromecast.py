@@ -1366,6 +1366,9 @@ class ChromecastManager:
         gone = folder.gone() if folder is not None else 0.0     # a private film's beginning
         return self.position_offset + gone, self.position_offset + max(0.0, made - self.EDGE_S)
 
+    #: castv2's SEEK asks for the picture to play from there.
+    SEEK_PLAYS = True
+
     def seek(self, seconds: float) -> None:
         """Move the picture on the TV to *seconds* into the title."""
         cc = self.active
