@@ -334,6 +334,8 @@ class MPV:
         self._drawers: list[MpvRenderContext] = []
         self._overlays: dict[int, tuple] = {}
         self._signs = threading.Lock()          # those, and the player they go to: never held while drawing
+        self._asking = threading.Condition()    # how many are asking the player something (_ask)
+        self._askers = 0
         self._todo: queue.SimpleQueue = queue.SimpleQueue()
         self._entry = self._playing = 0
         self._opened = -1                       # the entry the player really has open
@@ -826,6 +828,7 @@ class MPV:
                 if self._show is not None:
                     self._show.player(None)
             if player is not None:
+                self._answered()
                 player.close()
         if self._memory_file is not None:
             os.close(self._memory_file)
@@ -936,6 +939,7 @@ class MPV:
                 if self._show is not None:
                     self._show.player(None)
             if old is not None:
+                self._answered()
                 old.close()             # its connection first: some accounts allow one
             player = OwnPlayer(device or None, self)
             with self._signs:
@@ -1293,9 +1297,10 @@ class MPV:
             self._paused = True
 
     def _chapters(self) -> list[dict]:
-        if self._player is None or not self._loaded:
+        if not self._loaded:
             return []
-        return [{"time": each.start, "title": each.title.decode("utf-8", "replace")} for each in self._player.chapters]
+        return [{"time": each.start, "title": each.title.decode("utf-8", "replace")}
+                for each in self._ask(lambda player: player.chapters) or []]
 
     def _apply_output(self) -> None:
         """Another output while it plays. One that is not there waits for the
@@ -1584,6 +1589,25 @@ class MPV:
 
     # -- what the app reads -------------------------------------------------------
 
+    def _ask(self, what: Callable[[dopeplayer.Player], Any]) -> Any:
+        """*what* of the player, from any thread; None while it is being
+        changed for another. Whoever closes it waits for the answer
+        (_answered), never who asks: nothing is held here but to count."""
+        with self._asking:
+            self._askers += 1
+            player = self._player
+        try:
+            return what(player) if player is not None else None
+        finally:
+            with self._asking:
+                self._askers -= 1
+                self._asking.notify_all()
+
+    def _answered(self) -> None:
+        """Once the player is put away (_player): nobody is in it any more."""
+        with self._asking:
+            self._asking.wait_for(lambda: not self._askers)
+
     def _begun(self) -> bool:
         return self._path is not None and self._loaded and self._state.position >= 0 \
             and (self._state.first_frame_ms >= 0 or self._unseen or not self._media.has_video)
@@ -1598,7 +1622,7 @@ class MPV:
         it, and all of a file on this computer."""
         if self._player is None or not self._begun():
             return None
-        window = self._player.window
+        window = self._ask(lambda player: player.window)
         if window:
             zero = self._zero or 0.0
             return max(0.0, window[0] - zero), max(0.0, window[1] - zero)
@@ -1738,7 +1762,7 @@ _READ: dict[str, Callable[[MPV], Any]] = {
     "idle-active": lambda s: s._idle,
     "core-idle": lambda s: s._idle or s._paused or s._eof or not s._begun() or bool(s._media.waiting),
     # Plays as sound alone, for its picture is in a format the player has not.
-    "picture-refused": lambda s: s._unseen and s._player is not None and s._player.reason == _FORMAT,
+    "picture-refused": lambda s: s._unseen and s._ask(lambda player: player.reason) == _FORMAT,
     "eof-reached": lambda s: s._eof if s._path is not None else None,
     "paused-for-cache": lambda s: s._stalled() and s._restarted,
     "cache-buffering-state": lambda s: None if s._idle else (min(99, int(s._media.buffered * 100)) if s._stalled() else 100),

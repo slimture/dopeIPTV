@@ -475,3 +475,50 @@ def test_a_new_picture_is_told_of_hdr_as_it_is_made(hdr):
     assert r.finish() and r.hdr_shown() is False
     show_thread.hdr_chosen()                        # one that ended is told nothing
     assert _told_hdr(show) == [True]
+
+
+@pytest.mark.parametrize("name, answer, none", [("demuxer-cache-state", (1.0, 9.0), []), ("chapter-list", [], [])])
+def test_the_player_is_not_closed_under_who_asks_it_nor_keeps_them_waiting(monkeypatch, name, answer, none):
+    """The window asks while another sound card makes the player anew: the
+    old one closes when it has answered, and who asks meanwhile is told at
+    once that nothing plays."""
+    from dopeiptv.media import dope_core
+    told, names = [], iter("ab")
+    inside, leave, closing, closed = (threading.Event() for _ in range(4))
+
+    class Asked(_Player):
+        def _answer(self):
+            inside.set()
+            assert leave.wait(5)
+            told.append(("answered", self.name))
+            return answer
+        window = chapters = property(_answer)
+
+        def close(self):
+            super().close()
+            closing.set()
+            assert closed.wait(5)
+    monkeypatch.setattr(dope_core, "OwnPlayer", lambda _d, _c: Asked(next(names), told))
+    core = dope_core.MPV(vo="null", ao="null")
+    core._open_player()
+    core._loaded = True
+    monkeypatch.setattr(core, "_begun", lambda: True)
+    asks = threading.Thread(target=lambda: core[name], daemon=True)
+    asks.start()
+    assert inside.wait(5)
+    core._device = "another"
+    core._waiter_out.wait = lambda _s: True             # no picture thread here
+    opens = threading.Thread(target=core._open_player, daemon=True)
+    opens.start()
+    while core._player is not None:
+        time.sleep(0.001)
+    assert not closing.wait(0.1)                        # the answer is still being given
+    leave.set()
+    assert closing.wait(5) and told == [("answered", "a"), ("close", "a")]
+    got = core[name]                                    # not waited for, though it closes still
+    assert not closed.is_set() and (got["seekable-ranges"] if isinstance(got, dict) else got) == none
+    closed.set()
+    for thread in (asks, opens):
+        thread.join(5)
+        assert not thread.is_alive()
+    assert core._player.name == "b"
