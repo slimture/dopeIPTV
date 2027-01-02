@@ -3025,6 +3025,9 @@ one for security and privacy, which found no way in.
 | A file's play by its key | Read to its end after the device was removed or the folder no longer shared | medium | Asked each second, as for a download |
 | A script's lines | Signs that show nothing ended a line: a command could stand in what looks like a comment | medium | Lines are what the editor shows (`own_words.lines_of`) |
 | Locked categories | New episodes named in notifications, on Home and in the count; channels in *In use* | medium | One filter for all of them |
+| A phone page left open | Kept the names of a category locked or hidden since, and after the lock shut again. They could not be played | low | The page's stamp follows the categories left out (`_phone_stamp`) |
+| Words from outside as markup | A guide's, a channel's or a device's own words in the command palette, the channel number, the update window and the first-run guide | low | Plain words everywhere |
+| A switch that asks first | In force while its question stood | low | Written once it is answered |
 | Private viewing | A subtitle's copy or name could be left when the folder answered late; what a device played was named afterwards | medium | Decided as the play begins, and private to its end |
 | The log | Titles, parts of addresses and playlist lines from casting and the connection test | medium | Facts and shortened addresses alone |
 | Addresses from outside | A SAT>IP list and an OpenSubtitles link could lead home; this computer by its own public address; home addresses inside NAT64 | medium | Refused, in the app's own requests and in the bridge |

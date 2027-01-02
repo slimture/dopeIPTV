@@ -87,6 +87,9 @@ The whole app was read through for faults and security, and this was found and m
 - Channel lists, pictures and subtitle links from the internet have fewer ways to lead the
   app to devices at home or to this computer.
 - Saving a backup without a password says what can still be read in it.
+- *In use* names no channel while the parental lock is shut, and a category you lock or hide
+  goes from a phone page that is already open.
+- A setting that asks first is not in force while the question stands.
 
 *Playing*
 
@@ -99,6 +102,11 @@ The whole app was read through for faults and security, and this was found and m
 - An audio delay set in private viewing holds if the stream has to be opened again.
 - The seek bar no longer gets stuck if the next title begins while you drag it.
 - A multiview window that could not play keeps its channel's name.
+- After a change to another source, what plays goes on from its own: the next episode, the
+  archive and back to live. A title with the same number in the new source is no longer
+  marked as the one playing.
+- The window no longer stands still while a portal is asked for an address, or while a disk
+  that sleeps wakes up.
 - Subtitle files: `Film.2.sv.srt` is no longer taken for `Film.mkv` when `Film.2.mkv` is
   there, your first language comes before the second, and *Only forced* finds files marked
   forced.
@@ -134,6 +142,10 @@ The whole app was read through for faults and security, and this was found and m
   about some.
 - Choosing the right film by hand twice in a row keeps your last choice, and a changed poster
   or NFO file shows after a rescan.
+- History on Home: several rows are picked with Ctrl or Shift and removed together, and the
+  Delete key works in the lists on Home.
+- A search, a film's details or a guide asked for before you changed source or profile no
+  longer shows up after it.
 
 *Casting, devices and the web player*
 
@@ -152,6 +164,16 @@ The whole app was read through for faults and security, and this was found and m
 - Web player: the film you picked last is the one that plays, and a list no longer gets stuck
   on "Loading".
 - Two TVs playing over DLNA are counted as two.
+- A DLNA TV that is switched off or unplugged ends the cast here too.
+
+*Settings and languages*
+
+- Opening a page in Settings no longer changes anything by itself. It could replace your
+  choice of poster source.
+- Settings › General says when the TMDB key is missing.
+- Arabic and Hebrew names, paths and titles stand on the right side.
+- The first-run guide opened again is in the language and theme you use now.
+- What a guide, a channel or a device calls itself is always shown as plain words.
 
 ### For packagers
 
