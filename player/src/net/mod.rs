@@ -56,6 +56,10 @@ pub enum Chunk {
     Skipped,
     /// Something else starts here. What came before is complete.
     New,
+    /// The segment that is being read begins again, in another quality. The reader already has some of it,
+    /// so that part is only for the decoder. What came before was cut off in the middle. Only for those who
+    /// have said that they can handle it, with `Feed::redo`.
+    Again,
     /// One segment ends and the next begins. They belong together.
     Segment,
     /// What follows starts at this time, in 90 kHz.

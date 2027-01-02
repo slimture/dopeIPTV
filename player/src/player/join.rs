@@ -23,6 +23,10 @@ pub enum Which {
 const LEAP: i64 = 10 * SECOND;
 /// How close to its place a track ends up that has followed along to the new times.
 const SAME: i64 = 3 * SECOND;
+/// How much earlier a segment can begin in another quality.
+const EARLIER: i64 = 60 * SECOND;
+/// The same picture can have times this different in two qualities.
+const CLOSE: i64 = SECOND / 100;
 
 /// Recognizes what comes once more after an interruption.
 #[derive(Default)]
@@ -102,6 +106,12 @@ struct Line {
     broken: bool,
     /// It is the same stream, so it can continue where it ended if the clock does.
     same: bool,
+    /// Where the segment began, and whether the next packet says it.
+    start: Option<i64>,
+    starts: bool,
+    /// The segment begins again, and everything up to this time is already here.
+    until: Option<i64>,
+    again: bool,
 }
 
 /// How many pieces back it is possible to count the time in.
@@ -144,6 +154,8 @@ pub struct Joined {
     pub fresh: bool,
     /// A small piece is missing, but the decoder continues where it was.
     pub onward: bool,
+    /// Already here in another quality: the decoder needs it, but it should not be shown.
+    pub again: bool,
 }
 
 fn mark(packet: &Packet) -> Option<u64> {
@@ -182,6 +194,35 @@ impl Join {
         self.hole();
         self.tolerance = Some(ROUNDING);
         self.lines.iter_mut().for_each(|l| l.same = false);
+    }
+
+    /// A new segment of the picture begins.
+    pub fn segment(&mut self) {
+        let lane = self.lines[Which::Video as usize].lane;
+        for line in self.lines.iter_mut().filter(|l| l.lane == lane) {
+            (line.start, line.starts, line.until, line.again) = (None, true, None, false);
+        }
+    }
+
+    /// Should the next picture say whether the decoding can start at it?
+    pub fn awaits_start(&self) -> bool {
+        self.lines[Which::Video as usize].starts
+    }
+
+    /// The segment begins again in another quality. The times are the same as before, if they say so.
+    pub fn again(&mut self) {
+        self.new_part();
+        self.tolerance = None;
+        let lane = self.lines[Which::Video as usize].lane;
+        for line in self.lines.iter_mut().filter(|l| l.lane == lane && l.last.is_some()) {
+            (line.until, line.again, line.starts) = (line.last, true, false);
+        }
+    }
+
+    /// Something else in the picture's own stream, which has already come in the other quality.
+    pub fn is_again(&self, track: u32, time: i64) -> bool {
+        let line = &self.lines[Which::Video as usize];
+        lane_of(track) == line.lane && line.until.is_some_and(|until| time <= until)
     }
 
     /// The separate stream `lane` is this many pieces behind the picture. Zero is caught up.
@@ -232,14 +273,35 @@ impl Join {
         let lane = lane_of(packet.track);
         line.settled &= std::mem::replace(&mut line.lane, lane) == lane;
         let broken = std::mem::take(&mut line.broken);
+        if let Some(pts) = packet.pts.filter(|_| std::mem::take(&mut line.again)) {
+            let raw = self.times.unwrap(pts);
+            let from = line.start.or(line.until).unwrap_or(0);
+            // In DASH the segments can be longer in the other quality, and then it begins earlier.
+            if !(from - EARLIER..=from + HOLE).contains(&(raw + self.offset)) {
+                self.offset = from - raw;
+            }
+            (line.offset, line.settled) = (self.offset, true);
+        }
         let before = (line.last, line.offset, line.same && self.anchor.is_none());
         packet.discontinuity |= broken;
         let time = packet.pts.map(|pts| self.time(which, pts));
+        let line = &mut self.lines[which as usize];
+        if let Some(time) = time.filter(|_| line.starts) {
+            // In TS the last picture of the previous segment comes first, when the next one begins.
+            let begins = packet.keyframe;
+            line.start = line.start.filter(|_| !begins).or(Some(time));
+            line.starts = !begins;
+        }
+        let again = line.until.is_some_and(|until| time.is_none_or(|time| time <= until + CLOSE));
+        if again && which == Which::Audio {
+            line.broken = broken;
+            return None;
+        }
         let near = which == Which::Video
             && before.2
             && self.lines[which as usize].offset == before.1
             && time.zip(before.0).is_some_and(|(time, last)| NEAR.contains(&(time - last)));
-        Some(Joined { time, packet, fresh: broken && !near, onward: broken && near })
+        Some(Joined { time, packet, fresh: broken && !near, onward: broken && near, again })
     }
 
     /// The time of something that accompanies the picture and the sound, without controlling them. `None`
@@ -286,7 +348,7 @@ impl Join {
         }
         let time = raw + line.offset;
         // Pictures do not come in the order they are shown.
-        if line.last.is_none_or(|last| time > last || last - time > HOLE) {
+        if line.last.is_none_or(|last| time > last || last - time > HOLE && line.until.is_none()) {
             line.step = line.last.map_or(0, |last| (time - last).clamp(0, SECOND / 5));
             line.last = Some(time);
         }

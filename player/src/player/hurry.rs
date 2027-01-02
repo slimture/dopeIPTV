@@ -3,7 +3,7 @@
 //! cannot keep up it skips them, so that the rest arrive in time. If that is not enough it starts
 //! over at the next whole picture. Otherwise the picture falls further and further behind the sound
 //! and finally stands still.
-use super::{Format, SECOND, State};
+use super::{Format, HIDDEN, SECOND, State};
 use crate::video::spare::{Spare, Use};
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,8 @@ pub struct Hurry {
     low: Option<Instant>,
     lost: bool,
     jumped: Option<Instant>,
+    /// Passing pictures that are not to be shown.
+    passing: bool,
 }
 
 impl State {
@@ -87,6 +89,31 @@ impl Hurry {
 
     pub fn on(&self) -> bool {
         self.on
+    }
+
+    /// The next packet is for a picture that is to be shown.
+    pub fn passed(&mut self) {
+        self.passing = false;
+    }
+
+    /// The packet is for a picture that is not to be shown. Can it be skipped? The ones waiting after it can
+    /// be too, up to the last place where the decoding can start. Otherwise several seconds may have to be
+    /// decoded before the next picture that is shown, and then it is late.
+    pub fn passes(&mut self, data: &[u8], format: &Format, state: &mut State) -> bool {
+        let (used, sets) = self.spare.look_closer(format.0, &format.1, data);
+        if !std::mem::replace(&mut self.passing, true) {
+            let same = state.video.iter().take_while(|p| !p.fresh && p.time == Some(HIDDEN as i64) && p.format.as_ref().is_none_or(|f| f == format));
+            let looked = same.map(|p| self.spare.look_closer(format.0, &format.1, &p.item.data)).enumerate();
+            // One that lacks a parameter set that came here is no place to start.
+            if let Some((count, _)) = looked.filter(|(_, (used, own))| *used == Use::Start && sets & !own == 0).last() {
+                for gone in state.video.drain(..count) {
+                    state.video_bytes -= gone.item.data.len();
+                }
+                state.video[0].item.discontinuity = true;
+                return true;
+            }
+        }
+        used == Use::Alone
     }
 
     /// Should the packet be skipped? It can also be the ones waiting after it.
@@ -149,6 +176,30 @@ mod tests {
         let mut state = queue(&[0x41]);
         hurry.done(Some(LOST * 2.0), room, true, now);
         assert!(!hurry.skips(&picture(0x41), &format, &mut state, now + SELDOM * 2) && state.video.len() == 1);
+    }
+
+    #[test]
+    fn det_som_inte_ska_visas_hoppas_over_till_sista_stallet_att_borja_pa() {
+        let format: Format = (Codec::H264, [].into(), None);
+        let start = |sets: &[u8]| [sets, &[0, 0, 1, 0x65, 1, 2]].concat();
+        let (all, one) = (start(&[0, 0, 1, 9, 0xf0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1]), start(&[0, 0, 1, 9, 0xf0]));
+        let plain = |head: u8| vec![0, 0, 1, 9, 0xf0, 0, 0, 1, head, 1, 2];
+        let queue = |parts: &[(&Vec<u8>, bool)]| {
+            let video = parts.iter().map(|(data, hidden)| Timed {
+                time: Some(if *hidden { HIDDEN as i64 } else { 0 }), begins: false, fresh: false, format: Some(format.clone()),
+                item: Packet { data: data.to_vec(), ..Packet::default() },
+            });
+            State { video: video.collect(), video_bytes: parts.iter().map(|p| p.0.len()).sum(), ..State::default() }
+        };
+        let (b, p) = (plain(0x01), plain(0x41));
+        let mut state = queue(&[(&p, true), (&all, true), (&p, true), (&all, true), (&p, true), (&all, false)]);
+        let mut hurry = Hurry::default();
+        assert!(hurry.passes(&all, &format, &mut state));
+        assert_eq!((state.video.len(), state.video_bytes), (3, all.len() * 2 + p.len()));
+        assert!(!hurry.passes(&all, &format, &mut state) && !hurry.passes(&p, &format, &mut state) && hurry.passes(&b, &format, &mut state));
+        // The later one does not say how the picture is to be read.
+        let mut state = queue(&[(&p, true), (&one, true)]);
+        assert!(!Hurry::default().passes(&all, &format, &mut state) && state.video.len() == 2);
     }
 
     #[test]

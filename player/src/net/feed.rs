@@ -295,6 +295,13 @@ impl Feed {
     }
 
     /// This is where the player says how much it has left.
+    /// May a segment that has been started begin again in a lighter quality, as `Chunk::Again`?
+    pub fn redo(&mut self, may: bool) {
+        if let Source::Hls(hls) = &mut self.source {
+            hls.may_redo = may;
+        }
+    }
+
     pub fn supply(&self) -> Supply {
         self.patience.supply.clone()
     }

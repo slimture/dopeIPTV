@@ -3,6 +3,7 @@
 //! own, segments are fetched from both alternately, never at the same time. Separate subtitles
 //! are fetched the same way, but may never hold up video and audio. DASH is fetched
 //! in the same way, from lists that `dash` makes.
+mod haste;
 mod height;
 pub mod playlist;
 
@@ -98,6 +99,9 @@ struct Open {
     /// How much is to be skipped, because it has already been handed over.
     skip: u64,
     bytes: u64,
+    /// The size of all of it, if the server said it, and how fast it is arriving.
+    size: Option<u64>,
+    flow: haste::Flow,
     busy: Duration,
     /// From the request until everything has arrived, and whether the reader paused in the meantime.
     begun: Instant,
@@ -207,6 +211,8 @@ struct Quality {
     speed: Option<f64>,
     /// Slow fetches in a row, and the speed of the latest fast ones.
     slow: u32,
+    /// Fetches in a row that were only a little too slow.
+    tight: u32,
     rates: Vec<f64>,
     changed: Instant,
     /// How many times we have had to go down from each variant.
@@ -215,6 +221,10 @@ struct Quality {
     before: Option<usize>,
     /// The next segment of the video is from another variant.
     renew: bool,
+    /// The player already has the beginning of the segment in turn, from another variant.
+    partly: bool,
+    /// How much it had been given, until the new variant has given a list.
+    undone: u64,
     /// The computer cannot keep up with pictures of this many rows.
     heavy: Option<usize>,
 }
@@ -263,6 +273,8 @@ pub struct Hls {
     failing: bool,
     /// How much the player has left, when someone is playing.
     pub supply: Supply,
+    /// Can the reader handle a segment beginning once more, in another quality (`Chunk::Again`)?
+    pub may_redo: bool,
 }
 
 fn sound_of(codecs: &str) -> Codec {
@@ -624,12 +636,13 @@ impl Hls {
             refused: None,
             stale: 0,
             keys: Vec::new(),
-            quality: Quality { speed: None, slow: 0, rates: Vec::new(), changed: Instant::now(), falls: Vec::new(), before: None, renew: false, heavy: None },
+            quality: Quality { speed: None, slow: 0, tight: 0, rates: Vec::new(), changed: Instant::now(), falls: Vec::new(), before: None, renew: false, partly: false, undone: 0, heavy: None },
             seen: Vec::new(),
             backoff: Backoff::new(client.options.waits),
             quiet: Quiet::new(&client.options),
             failing: false,
             supply: Supply::default(),
+            may_redo: false,
         };
         this.enter(client, url, text)?;
         let first = this.lanes[0].beginning();
@@ -912,6 +925,7 @@ impl Hls {
         let lane = self.lanes[at].clone();
         let (list, url, started) = self.fetch(client, &lane)?;
         if at == 0 && self.quality.before.take().is_some() {
+            self.quality.undone = 0;
             // The numbers do not have to be the same in all variants.
             let lane = &mut self.lanes[0];
             let old = lane.clone();
@@ -965,6 +979,7 @@ impl Hls {
             (l.hole, l.gone) = (None, 0);
         });
         self.fresh = true;
+        self.quality.partly = false;
         self.say_place();
     }
 
@@ -1094,6 +1109,7 @@ impl Hls {
                 Ok(Some(0)) => {
                     self.measure(client);
                     self.open = None;
+                    self.quality.partly &= self.at != 0;
                     self.lane().step();
                     self.say.push(Chunk::Segment);
                 }
@@ -1254,6 +1270,7 @@ impl Hls {
         lane.step();
         lane.hole = Some((from, lane.position));
         let (role, ended) = (lane.role, lane.list.ended);
+        self.quality.partly &= role != Role::Picture;
         if role == Role::Text {
             return;
         }
@@ -1371,7 +1388,7 @@ impl Hls {
         let cbc = secret.filter(|_| !samples).map(|s| Cbc::new(&s.key, s.iv));
         let url = segment.base.as_deref().unwrap_or(&self.lane().url).join(&segment.uri)?;
         let started = Instant::now();
-        ask(client, &url, segment.range)?;
+        let size = ask(client, &url, segment.range)?.0.length;
         self.pass_missed(client);
         let look = self.must_look(client).then_some(height::LOOK);
         let lane = &self.lanes[self.at];
@@ -1384,7 +1401,7 @@ impl Hls {
         }
         let lane = &self.lanes[self.at];
         if first && !text && !behind && (segment.discontinuity && !lane.crossed || renew) {
-            self.say.push(Chunk::New);
+            self.say.push(if renew && self.quality.partly { Chunk::Again } else { Chunk::New });
             self.parts.push((lane.position, segment.discontinuity));
             // The other one is at the same discontinuity, or has already passed it.
             for lane in self.lanes.iter_mut().filter(|l| l.role != Role::Text && l.part.is_none()) {
@@ -1412,6 +1429,8 @@ impl Hls {
             checked: false,
             skip: self.lanes[self.at].given,
             bytes: 0,
+            size,
+            flow: haste::Flow::default(),
             busy: started.elapsed(),
             begun: started,
             last: Instant::now(),
@@ -1480,6 +1499,11 @@ impl Hls {
             let count = result?;
             open.bytes += count as u64;
             open.ended = count == 0;
+            open.flow.came(open.busy.as_secs_f64(), open.bytes);
+            if self.give_up(client) {
+                return Ok(None);
+            }
+            let Some(open) = &mut self.open else { return Ok(None) };
             if let Some(cbc) = &mut open.cbc {
                 if open.ended && !open.locked.len().is_multiple_of(16) {
                     return Err(Kind::Closed.into());
@@ -1498,7 +1522,8 @@ impl Hls {
     }
 
     /// If the fetch was slower than the playback, twice in a row, we take
-    /// a lighter variant. If the network has been more than enough for a long time, we try a heavier one.
+    /// a lighter variant, and at once if the player would otherwise soon have nothing. If the network
+    /// has been more than enough for a long time, we try a heavier one.
     fn measure(&mut self, client: &Client) {
         // The audio by itself is so small that it says nothing.
         if self.at != 0 || self.open.is_none() {
@@ -1512,7 +1537,11 @@ impl Hls {
         // If the reader paused, data arrived anyway. Then count the whole time, which is too low rather than
         // too high.
         let took = if open.paused { (open.last - open.begun).as_secs_f64() } else { busy };
+        let short = haste::runs_out(self.supply.left(Instant::now()), length, busy);
+        // Otherwise it may be that the server does not have more than this.
+        let more = self.lanes[0].next + 1 < self.lanes[0].end();
         let quality = &mut self.quality;
+        quality.tight = if more && busy > haste::TIGHT * length { quality.tight + 1 } else { 0 };
         // A server that sends the segment while it is being made is close to 1.
         if length <= 0.0 || busy < 1.5 * length {
             quality.slow = 0;
@@ -1522,23 +1551,63 @@ impl Hls {
             }
             // A small segment does not have time to get up to speed, so the best of the latest ones says the most.
             quality.speed = Some(quality.rates.iter().copied().fold(0.0, f64::max));
-            return self.climb(client);
+            if !short || quality.tight < 2 || length <= 0.0 {
+                return self.climb(client);
+            }
         }
         quality.rates.clear();
         quality.speed = Some(bytes * 8.0 / busy);
         quality.slow += 1;
-        if quality.slow < 2 {
+        if quality.slow < 2 && !(short && more) {
             return;
         }
-        let rate = bytes * 8.0 / busy;
+        if let Some(at) = self.lighter(bytes * 8.0 / busy) {
+            self.quality.falls[self.variant] += 1;
+            self.change(client, at);
+        }
+    }
+
+    /// The best of the lighter variants that `rate` bits per second is enough for, or the lightest.
+    fn lighter(&self, rate: f64) -> Option<usize> {
         let now = self.variants.get(self.variant).map_or(0, |v| v.bandwidth);
         let lighter = |(at, v): &(usize, &Variant)| v.bandwidth > 0 && v.bandwidth < now && playable(&v.codecs) && self.heard(*at);
         let all = || self.variants.iter().enumerate().filter(lighter);
         let best = all().filter(|(_, v)| (v.bandwidth as f64) < 0.8 * rate).max_by_key(|(_, v)| rank(v));
-        if let Some((at, _)) = best.or(all().min_by_key(|(_, v)| v.bandwidth)) {
-            self.quality.falls[self.variant] += 1;
-            self.change(client, at);
+        best.or(all().min_by_key(|(_, v)| v.bandwidth)).map(|(at, _)| at)
+    }
+
+    /// Is the segment on its way too slow for what the player has left? Then the same one is fetched in a
+    /// lighter variant instead. True when it was given up.
+    fn give_up(&mut self, client: &mut Client) -> bool {
+        let lane = &self.lanes[self.at];
+        let given = lane.given > 0 || self.quality.partly;
+        let Some(open) = self.open.as_ref().filter(|open| self.at == 0 && open.checked && !open.ended && !open.paused && open.skip == 0) else { return false };
+        if client.options.only_sound || given && (!self.may_redo || client.vault.is_sealed()) {
+            return false;
         }
+        let (Some(rate), Some(left)) = (open.flow.rate(), self.supply.left(Instant::now())) else { return false };
+        let Some(to) = self.lighter(rate * 8.0) else { return false };
+        // If it does not say how big the segment is, and it is the last one, it may still be being made.
+        if open.size.is_none() && lane.next + 1 >= lane.end() {
+            return false;
+        }
+        let length = open.segment.duration;
+        let heavy = self.variants.get(self.variant).map_or(0, |v| v.bandwidth) as f64 * length / 8.0;
+        // What the list says is the most it can be, so then the lighter one is probably as much smaller.
+        let size = open.size.map_or(heavy, |size| size as f64);
+        let lighter = self.variants[to].bandwidth as f64 * length / 8.0 * if heavy > 0.0 { (size / heavy).min(1.0) } else { 1.0 };
+        let coming = haste::Coming { left, rate, length, size, bytes: open.bytes as f64, lighter };
+        if !coming.is_hopeless() {
+            return false;
+        }
+        client.close();
+        self.open = None;
+        self.quality.speed = Some(rate * 8.0);
+        self.quality.falls[self.variant] += 1;
+        self.change(client, to);
+        self.quality.partly = given;
+        self.quality.undone = std::mem::take(&mut self.lanes[0].given);
+        true
     }
 
     pub fn lighten(&mut self, height: usize) {
@@ -1598,7 +1667,7 @@ impl Hls {
         client.note(Note::Quality { rate: new.bandwidth, height: new.height, better: rank(new) > rank(old) });
         self.quality.before = Some(self.variant);
         self.variant = to;
-        (self.quality.slow, self.quality.renew, self.quality.changed) = (0, true, Instant::now());
+        (self.quality.slow, self.quality.tight, self.quality.renew, self.quality.changed) = (0, 0, true, Instant::now());
         self.quality.rates.clear();
         // The list is fetched again. We do not want the rest of the old one.
         self.lanes[0].hurry = true;
@@ -1630,6 +1699,7 @@ impl Hls {
                 self.quality.falls[self.variant] = FALLS;
                 self.variant = before.unwrap_or(0);
                 (self.quality.before, self.quality.renew, self.lanes[0].hurry) = (None, false, true);
+                self.lanes[0].given = std::mem::take(&mut self.quality.undone);
                 Ok(())
             }
             Err(error) => self.list_failed(client, error),

@@ -655,7 +655,7 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
         match chunk {
             Chunk::Data(count) => ring.add(&part[..count], &place, lane),
             Chunk::Segment | Chunk::Behind(_) => ring.close(),
-            Chunk::New => {
+            Chunk::New | Chunk::Again => {
                 ring.close();
                 ring.parts += 1;
             }

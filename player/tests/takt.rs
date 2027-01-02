@@ -83,6 +83,8 @@ mod flata;
 mod skarm;
 #[path = "takt/orort.rs"]
 mod orort;
+#[path = "takt/kvalitet.rs"]
+mod kvalitet;
 #[path = "takt/styra.rs"]
 mod styra;
 use common::{fair, ffmpeg};

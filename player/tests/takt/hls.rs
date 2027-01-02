@@ -395,7 +395,8 @@ fn byter_mellan_hevc_och_h264_mitt_i() {
                         "/a" | "/b" => respond(s, "200 OK", "", format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{}#EXT-X-ENDLIST\n", list(&r.path[1..])).as_bytes()),
                         path => {
                             let data = &files[path];
-                            // Two segments in a row that are slower than playback, after a few fast ones.
+                            // One segment that is slower than playback, after a few fast ones, and then there is
+                            // too little left to wait for another.
                             if !matches!(path, "/a3.ts" | "/a4.ts") {
                                 return respond(s, "200 OK", "", data);
                             }
@@ -410,7 +411,7 @@ fn byter_mellan_hevc_och_h264_mitt_i() {
                 });
                 let seen = watch(net(&server.url("/m")), 1.0, |_, _| {});
                 let asked: Vec<String> = server.requests().iter().map(|r| r.path.clone()).collect();
-                assert!(asked.contains(&"/a4.ts".into()) && asked.contains(&"/b5.ts".into()) && !asked.contains(&"/a5.ts".into()), "{asked:?}");
+                assert!(asked.contains(&"/a3.ts".into()) && asked.contains(&"/b4.ts".into()) && !asked.contains(&"/a4.ts".into()), "{asked:?}");
                 check(name, &seen, 10, 20.0);
                 assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (250, 0, 0, 0), "{name}");
                 alone(&server);

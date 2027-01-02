@@ -44,6 +44,7 @@ use crate::protect::widevine::Stage;
 use crate::protect::{Protection, Vault};
 use crate::record::{Fail, Recording, Tap, source};
 use crate::text::{self, Cue, Look};
+use crate::video::spare::{Spare, Use};
 use crate::video::card::{self, Route};
 use crate::video::{Decoder, Picture, Pixels, budget, effort};
 use behind::Behind;
@@ -1529,8 +1530,17 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     demuxer.discontinuity();
                     join.hole();
                 }
-                Chunk::Segment => demuxer.boundary(),
+                Chunk::Segment => {
+                    demuxer.boundary();
+                    if demuxer.at_lane() == 0 {
+                        join.segment();
+                    }
+                }
                 Chunk::New => demuxer.finish(),
+                Chunk::Again => {
+                    demuxer.discontinuity(); // What was cut off comes again.
+                    demuxer.finish();
+                }
                 Chunk::Done | Chunk::Behind(_) => demuxer.finish_lane(),
                 Chunk::End => {
                     if matches!(input, Source::File(_)) && !over && demuxer.rests() {
@@ -1596,12 +1606,14 @@ fn read(shared: &Shared, input: Source, number: u64) {
         let end = item.end;
         let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, scrambled, growth, keys, .. } = &mut item;
         state.vault = keys.vault().clone();
-        if let Source::Net(feed) = &*input {
+        let whole = input.is_fresh();
+        if let Source::Net(feed) = &mut *input {
             *length = feed.length();
-            growth.sized(*length, input.is_fresh());
+            growth.sized(*length, whole);
             state.waited = feed.waited();
             state.duration = feed.duration();
             state.can_seek = feed.can_seek_time();
+            feed.redo(state.tap.is_none() && state.start.is_none());
             (state.window, state.range) = (feed.window(), feed.range());
             state.quiet = feed.quiet();
             state.live = feed.is_live() && !feed.is_behind();
@@ -1735,13 +1747,24 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     }
                 };
                 let raw = packet.pts;
-                let (time, fresh, onward, packet) = if late {
-                    (raw.map(|t| t as i64), packet.discontinuity, false, packet)
+                if which == Which::Video && join.awaits_start() && let Some((codec, private, _)) = &state.picture {
+                    packet.keyframe |= Spare::default().look(*codec, private, &packet.data) == Use::Start;
+                }
+                let (time, fresh, onward, packet, again) = if late {
+                    (raw.map(|t| t as i64), packet.discontinuity, false, packet, false)
                 } else {
                     let Some(joined) = join.take(which, packet) else { continue };
-                    (joined.time, joined.fresh, joined.onward, joined.packet)
+                    (joined.time, joined.fresh, joined.onward, joined.packet, joined.again)
                 };
                 let size = packet.data.len();
+                if again {
+                    // Shown already, in the other quality. Only the decoder needs it.
+                    state.video_bytes += size;
+                    let format = state.picture.clone();
+                    state.video.push_back(Timed { time: Some(HIDDEN as i64), fresh, begins: false, item: packet, format });
+                    state.begins = state.begins.filter(|_| !fresh);
+                    continue;
+                }
                 if let (Source::Net(feed), Some(raw), Some(time)) = (&mut *input, raw, time)
                     && (which == Which::Video || !state.has_video && !late)
                 {
@@ -1803,6 +1826,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                             waiting.push_front(packet);
                             break;
                         }
+                        if time.is_some_and(|t| join.is_again(packet.track, t - seam.base)) {
+                            continue;
+                        }
                         time
                     }
                     None => *latest, // Teletext is sometimes sent without a time.
@@ -1852,6 +1878,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 state.tapped(Tap::new_part);
                 demuxer.restart();
                 join.new_part();
+            }
+            if result == Ok(Chunk::Again) {
+                state.tapped(Tap::new_part); // Only if the recording began just now.
+                demuxer.restart();
+                join.again();
             }
             if let Ok(Chunk::Behind(parts)) = result {
                 demuxer.restart_lane();
@@ -2096,6 +2127,11 @@ fn decode_pictures(shared: &Arc<Shared>) {
                     state.taken = packet.time.filter(|t| *t != HIDDEN as i64).max(state.taken);
                     if packet.item.lock == Lock::Shut {
                         break Job::Shut;
+                    }
+                    if packet.time != Some(HIDDEN as i64) {
+                        hurry.passed();
+                    } else if let Some(format) = &packet.format && hurry.passes(&packet.item.data, format, &mut state) {
+                        continue;
                     }
                     if let Some(format) = playing.as_ref().filter(|_| arrival.arrived)
                         && hurry.skips(&packet.item.data, format, &mut state, Instant::now())

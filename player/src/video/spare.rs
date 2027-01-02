@@ -22,10 +22,15 @@ pub struct Spare {
 
 impl Spare {
     pub fn look(&mut self, codec: Codec, private: &[u8], data: &[u8]) -> Use {
+        self.look_closer(codec, private, data).0
+    }
+
+    /// Also which parameter sets there are in the packet, one bit for each kind.
+    pub fn look_closer(&mut self, codec: Codec, private: &[u8], data: &[u8]) -> (Use, u32) {
         let hevc = match codec {
             Codec::H264 => false,
             Codec::Hevc => true,
-            _ => return Use::Needed,
+            _ => return (Use::Needed, 0),
         };
         // If the lengths are in the file, the packet is always a whole picture.
         let size = match (private, hevc) {
@@ -53,11 +58,12 @@ impl Spare {
                 }
             }
         }
-        match found {
+        let used = match found {
             Found { start: true, .. } => Use::Start,
             Found { needed: false, picture: true, whole: true, .. } => Use::Alone,
             _ => Use::Needed,
-        }
+        };
+        (used, found.sets)
     }
 }
 
@@ -68,6 +74,7 @@ struct Found {
     picture: bool,
     needed: bool,
     start: bool,
+    sets: u32,
 }
 
 impl Found {
@@ -84,7 +91,7 @@ impl Found {
                     // Even numbers below 16 are not needed by others in the same layer.
                     self.needed |= kind >= 16 || kind % 2 == 1 || layer < *top;
                 }
-                32..=34 => self.needed = true,
+                32..=34 => (self.needed, self.sets) = (true, self.sets | 1 << (kind - 32)),
                 _ => {}
             }
         } else {
@@ -96,8 +103,8 @@ impl Found {
                     self.needed |= head >> 5 & 3 != 0;
                 }
                 // A new description comes with a picture that it is possible to start at.
-                7 => (self.needed, self.start) = (true, true),
-                8 => self.needed = true,
+                7 => (self.needed, self.start, self.sets) = (true, true, self.sets | 1),
+                8 => (self.needed, self.sets) = (true, self.sets | 2),
                 _ => {}
             }
         }

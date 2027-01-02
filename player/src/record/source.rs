@@ -291,7 +291,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                     if kind == Chunk::Lost { tap.lost() } else { tap.hole() };
                 }
                 Chunk::Segment => demuxer.boundary(),
-                Chunk::New => demuxer.finish(),
+                Chunk::New | Chunk::Again => demuxer.finish(),
                 Chunk::Lane(lane) => demuxer.lane(lane),
                 Chunk::Shift(by) => demuxer.shift(by),
                 Chunk::Key(secret) => demuxer.unlock(secret),
@@ -367,7 +367,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             if shut.is_over(!tap.has_any() && demuxer.is_scrambled(), end, Instant::now()) {
                 return Err(Fail::new(Cause::Key, scrambled::WHY));
             }
-            if kind == Chunk::New {
+            if let Chunk::New | Chunk::Again = kind {
                 demuxer.restart();
                 tap.new_part();
             }
