@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -78,12 +79,20 @@ def _log_playlist_head(response) -> None:
         head = next(response.iter_content(2048), b"") or b""
         text = head.decode("utf-8", "replace")
         if not text.lstrip().startswith("#EXTM3U"):
-            log.info("cast: not a playlist (starts %r)", text[:24])
+            log.info("cast: not a playlist (%s)", "a transport stream" if head[:1] == b"\x47" else
+                     "a web page" if text.lstrip()[:1] == "<" else "something else")
             return
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()][:8]
-        log.info("cast: playlist head %s", " | ".join(lines))
+        # What it is made of, never a line of it: its addresses carry tokens.
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        tags = dict.fromkeys(m.group() for ln in lines if (m := re.match(r"#EXT[A-Z0-9-]{0,40}", ln)))
+        address = next((ln for ln in lines if not ln.startswith("#")), "")
+        codecs = re.search(r'CODECS="([\w.,+ -]{1,80})"', text)
+        log.info("cast: a playlist (%s; its addresses are %s; codecs %s)", " ".join(list(tags)[:12]),
+                 "full ones" if "://" in address else "paths from the root" if address.startswith("/")
+                 else "beside it" if address else "not in its beginning",
+                 codecs.group(1) if codecs else "not named")
     except Exception as e:
-        log.debug("cast: playlist peek failed (%s)", e)
+        log.debug("cast: playlist peek failed (%s)", type(e).__name__)
 
 
 def _resolve_redirects(url: str) -> tuple[str, str | None]:
@@ -145,7 +154,7 @@ def _resolve_redirects(url: str) -> tuple[str, str | None]:
                 return url, None
             final = nxt
         if final != url:
-            log.info("cast: resolved redirect -> %s", final)
+            log.info("cast: resolved redirect -> %s", url_for_log(final))
         # text/html is the panel's error page, never a media type - ignore it.
         if ctype.startswith("text/"):
             ctype = ""
@@ -154,7 +163,7 @@ def _resolve_redirects(url: str) -> tuple[str, str | None]:
         # Info, not debug: when this fails the receiver is handed a URL we
         # already know it usually cannot play, and the log then has to say so -
         # otherwise a failed cast looks identical to a dead channel.
-        log.info("cast: redirect resolve failed (%s); using original URL", e)
+        log.info("cast: redirect resolve failed (%s); using original URL", type(e).__name__)
         return url, None
 
 
@@ -241,7 +250,7 @@ def _probe_codecs(url: str) -> list[str]:
     except Exception as e:
         # Info, not debug: this is the step that decides whether the video can
         # be copied through, and its failure has to be visible.
-        log.info("cast: could not read the stream's codecs (%s)", e)
+        log.info("cast: could not read the stream's codecs (%s)", type(e).__name__)
         return []
 
 
@@ -1256,10 +1265,11 @@ class ChromecastManager:
                 return
             st = mc.status
             cmds = getattr(st, "supported_media_commands", None)
-            log.info("cast %s: the receiver calls it %s, metadata=%r, "
+            log.info("cast %s: the receiver calls it %s, metadata=%s, "
                      "duration=%s, commands=%s%s", name,
                      getattr(st, "stream_type", "?"),
-                     getattr(st, "media_metadata", None) or {},
+                     # What it was told, by name: the title is in there.
+                     sorted(getattr(st, "media_metadata", None) or {}),
                      getattr(st, "duration", None), cmds,
                      "" if cmds is None else
                      f" (pause={bool(cmds & 1)} seek={bool(cmds & 2)})")

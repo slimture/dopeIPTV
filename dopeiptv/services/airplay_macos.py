@@ -76,7 +76,7 @@ from PyQt6.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..core import nerd, privacy
-from ..core.log import log, redact, redact_url
+from ..core.log import log, redact
 from ..i18n import LocalizedError, tr
 from ..providers import airplay_bridge as ab
 from ..providers import cast_picture
@@ -222,9 +222,9 @@ def _external(player: Any) -> bool:
 
 
 def _clean(text: str) -> str:
-    """Text for the log: an address in it without its login, and no
-    credential the app knows of."""
-    return redact(_URL.sub(lambda m: redact_url(m.group(0)), text))
+    """Text for the log: an address in it without its login - nothing of it
+    for what plays privately - and no credential the app knows of."""
+    return redact(_URL.sub(lambda m: privacy.url_for_log(m.group(0)), text))
 
 
 def _error_text(err: Any) -> str:
@@ -1148,8 +1148,9 @@ class AirPlayReceiver(QObject):
             raise LocalizedError("airplay_failed", msg=box["error"])
 
     def _where(self, url: str) -> str:
-        """An address for the log: no login, and not the bridge's token."""
-        text = redact_url(url)
+        """An address for the log: no login, not the bridge's token, and
+        nothing of what plays privately."""
+        text = privacy.url_for_log(url)
         token = (self.bridge.prefix or "").strip("/")
         return text.replace(token, "***") if token else text
 

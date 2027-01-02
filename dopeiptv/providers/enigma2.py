@@ -34,7 +34,8 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from ..core import ts_scramble, tuners
 from ..core._lazy_requests import requests
-from ..core.log import log, redact_url
+from ..core.log import log
+from ..core.privacy import url_for_log
 from ..i18n import LocalizedError, tr
 from .boxes import BoxClient, build_xmltv, child_text, clean_text
 
@@ -789,12 +790,12 @@ class Enigma2Client(BoxClient):
         try:
             data = self._stream_head(url)
         except Exception as e:
-            log.debug("enigma2: stream not read for the encryption check (%s)", e)
+            log.debug("enigma2: stream not read for the encryption check (%s)", type(e).__name__)
             return None
         found = ts_scramble.verdict(data)
         said = {True: "encrypted - the box does not decrypt it", False: "in the clear",
                 None: f"not told ({len(data)} bytes)"}
-        log.info("enigma2: %s is %s", redact_url(url), said[found])
+        log.info("enigma2: %s is %s", url_for_log(url), said[found])
         return found
 
 

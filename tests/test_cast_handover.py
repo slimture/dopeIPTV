@@ -740,14 +740,20 @@ class _Response:
 
 def test_the_playlist_we_hand_over_is_written_down(monkeypatch):
     """A Chromecast that refuses a stream says only IDLE/ERROR, never why -
-    so the manifest itself has to be in the log."""
+    so what the manifest is made of has to be in the log: never a line of it,
+    whose addresses carry tokens."""
     from dopeiptv.providers import chromecast as cm
     rec = _Log()
     monkeypatch.setattr(cm, "log", rec)
     cm._log_playlist_head(_Response(
-        b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n/hls/x/1.ts\n"))
-    assert "playlist head" in rec.lines[0]
-    assert "/hls/x/1.ts" in rec.lines[0]
+        b'#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,Secret Show\n/hls/T0KEN/1.ts\n'))
+    cm._log_playlist_head(_Response(
+        b'#EXTM3U\n#EXT-X-STREAM-INF:CODECS="avc1.64001f,mp4a.40.2"\nhttp://cdn.example/T0KEN/v.m3u8\n'))
+    assert "a playlist" in rec.lines[0] and "#EXT-X-TARGETDURATION" in rec.lines[0]
+    assert "paths from the root" in rec.lines[0]
+    assert "full ones" in rec.lines[1] and "avc1.64001f,mp4a.40.2" in rec.lines[1]
+    for word in ("T0KEN", "Secret", "cdn.example"):
+        assert word not in "".join(rec.lines), word
 
 
 def test_a_stream_that_is_not_a_playlist_is_called_out(monkeypatch):

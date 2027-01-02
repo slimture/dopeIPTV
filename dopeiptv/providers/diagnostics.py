@@ -314,7 +314,7 @@ def _probe_url(url: str) -> str:
     except requests.ConnectionError:
         return tr("diag_unreachable")
     except Exception as e:
-        log.debug("stream probe failed: %s: %s", type(e).__name__, e)
+        log.debug("stream probe failed: %s", type(e).__name__)
         return tr("diag_generic")
     log.info("stream probe: HTTP %s", code)
     # Refused as dopeIPTV: asked once as VLC. Let in, the window plays it
