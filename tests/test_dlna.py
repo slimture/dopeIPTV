@@ -9,9 +9,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import pytest
+import requests
 
 from dopeiptv.i18n import LocalizedError
-from dopeiptv.providers import dlna
+from dopeiptv.providers import casting, dlna
 
 _DESC = """<?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0">
@@ -262,6 +263,84 @@ def test_a_stop_on_the_tv_is_not_the_titles_end(tv, monkeypatch, length, told, a
     m._dvr = True
     m._poll(1)
     assert m.state == "IDLE/FINISHED"
+    m.stop()
+
+
+def _wait(cond, secs=10):
+    end = time.monotonic() + secs
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.005)
+    return cond()
+
+
+def _casting(tv, monkeypatch, answer):
+    """A cast whose TV answers the polls as *answer(action)* does: an
+    exception raised, or None for the TV's own word."""
+    monkeypatch.setattr(dlna, "POLL_S", 0.005)
+    m, name = _manager(tv)
+    watch = m._start_polling
+    m._start_polling = lambda: None
+    m.cast(name, "http://p/movie/1.mp4", "Film", duration=3600)
+    real, asked = m._call, []
+
+    def call(action, args, **k):
+        asked.append(action)
+        answer(action, asked)
+        return real(action, args, **k)
+
+    m._call = call
+    watch()
+    return m, asked
+
+
+def test_a_tv_switched_off_ends_the_cast_where_it_was(tv, monkeypatch):
+    monkeypatch.setattr(dlna, "POLL_S", 0.005)
+    m, name = _manager(tv)
+    hub = casting.CastHub(dlna=m)
+    hub._current = m
+    m.cast(name, "http://p/movie/1.mp4", "Film", start=1200, duration=3600)
+    assert _wait(lambda: m.length() == 3600) and not hub.ended_elsewhere()
+    tv.close()                                  # unplugged
+    assert _wait(lambda: m.active is None), "shown as playing for ever"
+    assert hub.ended_elsewhere() and m.state == "IDLE/FINISHED"
+    at = m.position()
+    assert 1200 <= at < 1210 and m.position() == at, "its clock stands still"
+
+
+def test_a_few_lost_answers_end_no_cast(tv, monkeypatch):
+    polls = []
+
+    def lossy(action, asked):
+        if action == "GetTransportInfo":
+            polls.append(action)
+            if len(polls) % dlna.UNREACHABLE_AFTER:     # nine lost of every ten
+                raise requests.ConnectionError("lost")
+
+    m, _asked = _casting(tv, monkeypatch, lossy)
+    assert _wait(lambda: len(polls) > 4 * dlna.UNREACHABLE_AFTER)
+    assert m.active is not None and not m.gone and m.state == "PLAYING/None"
+    m.stop()
+
+
+def test_a_tv_that_answers_with_errors_is_there(tv, monkeypatch):
+    def refuses(action, asked):
+        if action.startswith("Get"):
+            raise dlna.SoapError("501", "Action Failed")
+
+    m, asked = _casting(tv, monkeypatch, refuses)
+    assert _wait(lambda: len(asked) > 4 * dlna.UNREACHABLE_AFTER)
+    assert m.active is not None and not m.gone
+    m.stop()
+
+
+def test_a_tv_that_leaves_one_question_unanswered_is_there(tv, monkeypatch):
+    def one(action, asked):
+        if action == "GetTransportInfo":
+            raise requests.Timeout("no answer")
+
+    m, asked = _casting(tv, monkeypatch, one)
+    assert _wait(lambda: len(asked) > 4 * dlna.UNREACHABLE_AFTER)
+    assert m.active is not None and not m.gone
     m.stop()
 
 

@@ -88,7 +88,8 @@ class CastHub:
 
     def ended_elsewhere(self) -> bool:
         """The running cast ended on the device itself (its own remote, or
-        another item took over) - only a Kodi says so."""
+        another item took over) - a Kodi says so -, or the device stopped
+        answering (a Kodi or a DLNA TV switched off)."""
         return bool(getattr(self._current, "gone", False))
 
     def _for(self, name: str) -> Any:

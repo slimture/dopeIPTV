@@ -69,6 +69,9 @@ START_WAIT_S = 20.0
 # the cast was started with is often a provider's, rounded to the minute.
 END_NEAR_S = 20.0
 END_NEAR_ROUGH_S = 60.0
+# Polls without any answer at all before the TV counts as gone (switched
+# off, unplugged), as a Kodi is judged (kodi.UNREACHABLE_AFTER).
+UNREACHABLE_AFTER = 10
 
 _MIME = {
     ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".mts": "video/mp2t",
@@ -728,6 +731,8 @@ class DlnaManager:
         # and how many polls in a row found it stopped.
         self._track_length = 0.0
         self._stopped = 0
+        # The TV stopped answering: the cast is over without a Stop from here.
+        self.gone = False
         self._dvr = False
         self._poll_gen = 0
         self._lock = threading.RLock()
@@ -907,6 +912,7 @@ class DlnaManager:
         self._poll_gen += 1             # the last cast's watcher stands down
         self.active = r
         self.state = ""
+        self.gone = False
         self._played = False
         self._track_length, self._stopped, self._dvr = 0.0, 0, bool(dvr)
         self.last_position = self.position_offset = self.position_at = 0.0
@@ -992,15 +998,50 @@ class DlnaManager:
 
         def run() -> None:
             n = 0
+            silent = 0
             while gen == self._poll_gen and self.active is not None:
                 try:
                     self._poll(n, gen)
-                except Exception as e:
+                    silent = 0
+                except requests.RequestException as e:
+                    log.debug("dlna: poll failed (%s)", type(e).__name__)
+                    silent += 1
+                    if silent >= UNREACHABLE_AFTER:
+                        if self._answers():
+                            silent = 0
+                        elif gen == self._poll_gen:
+                            self._ended("the TV stopped answering")
+                            return
+                except Exception as e:      # an error is an answer: it is there
                     log.debug("dlna: poll failed (%s)", e)
+                    silent = 0
                 n += 1
                 time.sleep(POLL_S)
 
         threading.Thread(target=run, daemon=True).start()
+
+    def _answers(self) -> bool:
+        """Whether the TV answers anything, asked before its cast is given up:
+        one may play on and only leave one of the questions unanswered."""
+        for action in ("GetTransportInfo", "GetPositionInfo", "GetMediaInfo"):
+            try:
+                self._call(action, [("InstanceID", 0)], timeout=3)
+                return True
+            except SoapError:
+                return True
+            except requests.RequestException:
+                continue
+        return False
+
+    def _ended(self, why: str) -> None:
+        """The cast is over there, nothing sent: as a Kodi's ends."""
+        log.info("dlna %s: the cast ended there (%s)",
+                 getattr(self.active, "name", "?"), why)
+        self._poll_gen += 1
+        self.state = "IDLE/FINISHED"
+        self.gone = True
+        self.active = None
+        self.files.stop()
 
     def _poll(self, n: int, gen: int | None = None) -> None:
         state, status = self._transport()
