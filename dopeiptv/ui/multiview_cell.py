@@ -147,6 +147,7 @@ class _MultiviewCell(QWidget):
         self.number = number
         self.url: str | None = None
         self.title: str = ""
+        self._trouble = ""              # what its title strip says instead, why it does not play
         # The source (id) the stream is from: whose account's connection
         # it takes (core/connections.py).
         self.source_id = ""
@@ -398,7 +399,7 @@ class _MultiviewCell(QWidget):
         # cell instead of vanishing with the 2 s auto-hide.
         self._overlays_on = on
         self._num.setVisible(on)
-        self._title.setVisible(on and bool(self.title))
+        self._title.setVisible(on and bool(self._trouble or self.title))
         self._pl.setVisible(on and bool(self._pl.text()))
         # The focus border (red = audible cell) fades with the overlays too.
         self._border.setVisible(on)
@@ -504,6 +505,7 @@ class _MultiviewCell(QWidget):
         continues where it was, instead of restarting from zero."""
         if self._again is not None:
             self._again.loading()
+        self._trouble = ""
         self._sync_generation = object()
         self._sync_paused = False
         from ..core import nerd
@@ -786,8 +788,8 @@ class _MultiviewCell(QWidget):
             return
         if self._again.dropped():
             return
-        self._title.setText(tr("mv_cell_error", title=self.title or ""))
-        self.title = self._title.text()
+        self._trouble = tr("mv_cell_error", title=self.title or "")
+        self._title.setText(self._trouble)
         self._title.setVisible(True)
         self._title.adjustSize()
         self._check_scrambled()
@@ -813,8 +815,8 @@ class _MultiviewCell(QWidget):
         if self._live_url != getattr(self, "_scramble_url", None) or self._ts_seg_start is not None:
             return
         name = (self._item or {}).get("name") or ""
-        self._title.setText(tr("mv_cell_scrambled", title=name))
-        self.title = self._title.text()
+        self._trouble = tr("mv_cell_scrambled", title=name)
+        self._title.setText(self._trouble)
         self._title.setVisible(True)
         self._title.adjustSize()
 
@@ -1102,7 +1104,7 @@ class _MultiviewCell(QWidget):
         show = self._overlays_on
         self._pause_btn.setVisible(show)
         if show:
-            self._title.setVisible(bool(self.title))
+            self._title.setVisible(bool(self._trouble or self.title))
         if self._ts_capable:
             # Archive timeline: the bar spans [now - depth, now]; the knob sits
             # at the current offset from live. Red ● LIVE pill at the edge, a
@@ -1125,7 +1127,7 @@ class _MultiviewCell(QWidget):
                 if not live:
                     self._time.setText(f"-{_fmt(offset)}")
                 prog = self._update_segments(depth_sec)
-                base = self.title or ""
+                base = self._trouble or self.title or ""
                 self._title.setText(f"{base}  ·  {prog}" if prog else base)
                 self._title.adjustSize()
                 self._layout_controls()
@@ -1183,7 +1185,7 @@ class _MultiviewCell(QWidget):
                 pass
         self.video.set_blank(True)
         self.url = None
-        self.title = ""
+        self.title = self._trouble = ""
         self.source_id = ""
         self._muted = True
         self._live_start = None

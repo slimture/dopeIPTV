@@ -201,6 +201,23 @@ d, md = open_cell(2)
 d.play("http://x.example/live/6.ts", "Six", live=True)
 d._on_error("404")
 assert not d._again.waiting and "Six" in d._title.text()
+# ... on its title strip alone: the channel keeps its name, for the next try,
+# the docked player, a layout kept and the phone.
+from dopeiptv.i18n import tr
+said = d._title.text()
+assert said == tr("mv_cell_error", title="Six") and d.title == "Six"
+d.show_overlays(True); d.refresh_state()
+assert d._title.text() == said and not d._title.isHidden()
+d._on_error("404 again")
+assert d._title.text() == said, "never the error of an error"
+d._ts_capable = True; d.refresh_state()         # a channel with an archive says it too
+assert d._title.text().startswith(said)
+d._ts_capable = False
+d._item, d._scramble_url = {"name": "Six HD"}, d._live_url
+d._scramble_said(True)
+assert d.title == "Six" and d._title.text() == tr("mv_cell_scrambled", title="Six HD")
+assert d.reopen("http://x.example/live/6.ts")
+assert md["force-media-title"] == d._title.text() == "Six"
 
 # -- the grid closed while one waits ------------------------------------------------
 tick(b, 2); mb.going(); tick(b, 2); drop(b, mb)
