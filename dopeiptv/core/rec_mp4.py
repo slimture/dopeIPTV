@@ -422,6 +422,20 @@ def _keep(src: str, part: str) -> Result:
     return Result(True, final)
 
 
+#: Of the remuxes whose recording's folder is away, so many are remembered.
+AWAY_MAX = 50
+
+
+def folder_away(ts: str) -> bool:
+    """Whether the folder of the recording *ts* is not there, or is empty
+    as the place a disk is mounted on is without it."""
+    try:
+        with os.scandir(os.path.dirname(ts)) as it:
+            return next(it, None) is None
+    except OSError:
+        return True
+
+
 class Journal:
     """The remuxes still to do, kept in the settings: each recording's
     .ts, its title and channel (for the command after it)."""

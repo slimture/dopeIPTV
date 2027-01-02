@@ -616,3 +616,59 @@ def test_remux_never_replaces_a_file_that_is_still_being_written(tmp_path, manag
     _wait(_app, lambda: bool(done))
     assert done == [(src, src, rm._WRITER_NOT_DONE)]
     assert os.path.exists(src)
+
+
+@pytest.mark.parametrize("who,ours", [("window", True), ("server", False)])
+def test_where_the_claims_cannot_be_kept_the_window_still_finishes_its_recordings(
+        tmp_path, manager, own, who, ours):
+    """The window records there, the server does not (_claims_lost): it
+    left the .ts as it was and never ran the command after it."""
+    from dopeiptv.core import rec_claims as claims
+    s, make, app = manager
+    own()
+    s.setValue(rec_mp4.SETTING, "true")
+    rm = make()
+    rm.claims = claims.Claims(str(tmp_path / "claims"), who)
+    rm._no_claims = "no locks on this share"
+    src = _ts(tmp_path / "rec")
+    j = _job(src)
+    rm.jobs = [j]
+    rm._after(j)
+    if not ours:
+        assert not rm._remuxing and os.path.exists(src)
+        return
+    mp4 = str(tmp_path / "rec" / "Show.mp4")
+    _wait(app, lambda: _marked(mp4))
+    assert j["path"] == mp4 and j["remux"] == "done"
+
+
+@pytest.mark.parametrize("gone", ["folder", "what is in it"])
+def test_one_on_a_disk_not_there_at_the_start_is_done_when_it_is_back(tmp_path, manager, own, gone):
+    s, make, app = manager
+    own()
+    disk = tmp_path / "usb"
+    disk.mkdir()
+    src = _ts(disk)
+    away = tmp_path / "unplugged"
+    os.rename(disk, away)
+    if gone != "folder":
+        disk.mkdir()                    # the empty place it is mounted on
+    rec_mp4.Journal(s).add(src, "Show")
+    make()._resume_remuxes()
+    assert rec_mp4.Journal(s).get(src) is not None
+    if gone != "folder":
+        disk.rmdir()
+    os.rename(away, disk)
+    make()._resume_remuxes()
+    _wait(app, lambda: _marked(str(disk / "Show.mp4")))
+    assert rec_mp4.Journal(s).items() == []
+
+
+def test_those_on_a_disk_that_never_comes_back_are_not_kept_without_end(tmp_path, manager):
+    s, make, _app = manager
+    journal = rec_mp4.Journal(s)
+    for n in range(rec_mp4.AWAY_MAX + 5):
+        journal.add(str(tmp_path / "gone" / f"{n}.ts"))
+    make()._resume_remuxes()
+    left = [os.path.basename(e["ts"]) for e in journal.items()]
+    assert left == [f"{n}.ts" for n in range(5, rec_mp4.AWAY_MAX + 5)]

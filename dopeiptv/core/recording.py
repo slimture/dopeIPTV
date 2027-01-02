@@ -2505,7 +2505,9 @@ class RecordingManager(QObject):
         if self.claims is None:
             return True
         if self._no_claims:
-            return False
+            # Without claims the window alone records (``_claims_lost``):
+            # what it recorded is its own to finish, too.
+            return self.claims.who != "server"
         from . import rec_claims
         try:
             got, _c = self.claims.take("mp4:" + path, {"path": path}, rec_claims.HELD)
@@ -2561,10 +2563,16 @@ class RecordingManager(QObject):
     def _resume_remuxes(self) -> None:
         """The remuxes the last run left: each whose .ts is still there done
         now (remux removes the half MP4 after taking the claim), the rest
-        forgotten, what they left half-made with them."""
+        forgotten, what they left half-made with them. One whose whole
+        folder is away - a disk not plugged in, a share not there yet - is
+        kept for another start, the newest few of them."""
         journal = rec_mp4.Journal(self.settings)
-        for e in journal.items():
+        items = journal.items()
+        away = {e["ts"] for e in [e for e in items if rec_mp4.folder_away(e["ts"])][-rec_mp4.AWAY_MAX:]}
+        for e in items:
             ts = e["ts"]
+            if ts in away:
+                continue
             if not os.path.isfile(ts):
                 journal.done(ts)
                 rec_mp4.drop_halves(ts)
