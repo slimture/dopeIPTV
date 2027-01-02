@@ -210,8 +210,8 @@ names = [w.cat_list.item(i).text().strip() for i in range(w.cat_list.count())]
 assert not any(n in ("News", "XXX Adult") for n in names) and "Cartoons" in names, names
 assert ids(w._chno_rows(rows)) == [2], ids(w._chno_rows(rows))
 assert ids(w._favorite_channels()) == [2]
-listed = w._phone_channels(rows)
-assert [c["id"] for c in listed["channels"]] == [2], listed
+listed = w._phone_do("_channels", {"rows": rows})
+assert ids(listed["rows"]) == [2] and listed["favorites"] == [2], listed
 assert ids(w._remote_do("_shown", {"rows": rows})) == [2]
 w.all_items = [dict(r) for r in rows]
 w._apply_filter()

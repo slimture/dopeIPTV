@@ -622,6 +622,29 @@ n = len(played)
 assert ask(port, "POST", base + "/api/play", {"id": "401"})[0] == 400 and len(played) == n
 del w.overrides.excluded_ids
 
+# A category locked while the page is open: gone from it at its next look and
+# not played, there again while the lock is open, and gone as it shuts.
+def page():
+    return (ask(port, "GET", base + "/api/state")[1]["stamp"],
+            [c["id"] for c in ask(port, "GET", base + "/api/channels")[1]["channels"]])
+was = w.parental.session_unlocked
+w.parental.session_unlocked = False
+free, all_ids = page()
+assert all_ids
+w.overrides.update("live", "1", locked=True)
+shut, got = page()
+assert got == [] and shut != free, (got, shut, free)
+n = len(played)
+assert ask(port, "POST", base + "/api/play", {"id": "401"})[0] == 400 and len(played) == n
+w.parental.session_unlocked = True
+opened, got = page()
+assert got == all_ids and opened != shut, got
+w.parental.session_unlocked = False
+again, got = page()
+assert got == [] and again != opened, (got, again)
+w.overrides.update("live", "1", locked=False)
+w.parental.session_unlocked = was
+
 # The controls: the same as the media keys.
 ask(port, "POST", base + "/api/toggle"); ask(port, "POST", base + "/api/stop")
 code, out = ask(port, "POST", base + "/api/volume", {"value": 140})

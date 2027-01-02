@@ -108,8 +108,8 @@ assert not any("XXX" in n for n in names), names
 # The phone remote, the remote API and Home Assistant: their lists and plays.
 assert ids(w._chno_rows(rows)) == [1], ids(w._chno_rows(rows))
 assert ids(w._favorite_channels()) == [1]
-listed = w._phone_channels(rows)
-assert [c["id"] for c in listed["channels"]] == [1] and listed["favorites"] == [1], listed
+listed = w._phone_do("_channels", {"rows": rows})
+assert ids(listed["rows"]) == [1] and listed["favorites"] == [1], listed
 for bad in rows[1:]:
     try:
         w._phone_do("_play", {"row": bad})
@@ -190,7 +190,8 @@ w._maybe_pick_profile_at_start()
 pump(5)
 assert w._profile_must_pick and w._profile_picker is not None
 # The phone: nothing of the profile's listed or played, and it says why.
-assert w._phone_channels(rows) == {"channels": [], "favorites": [], "folders": [], "_icons": {}}
+listed = w._phone_do("_channels", {"rows": rows})
+assert (listed["rows"], listed["favorites"], listed["folders"]) == ([], [], []), listed
 st = w._phone_state()
 assert st["locked"] is True and st["note"] == tr("phone_page_locked"), st
 for action, params in (("_play", {"row": rows[0]}), ("next", {}), ("previous", {}),
@@ -229,7 +230,7 @@ assert played == [] and zapped == [] and opened == [], (played, zapped, opened)
 # The PIN given (from the phone here): everything is there again.
 w._profile_switch_remote({"id": MAIN_ID, "pin": "2468"})
 assert not w._profile_must_pick
-assert [c["id"] for c in w._phone_channels(rows)["channels"]] == [1, 2, 3]
+assert ids(w._phone_do("_channels", {"rows": rows})["rows"]) == [1, 2, 3]
 assert [r["stream_id"] for r in w._events_favs.values()] == [1, 2, 3]
 assert "locked" not in w._phone_state() and "locked" not in w._remote_do("status", {})
 w._shortcuts["palette"].activated.emit()

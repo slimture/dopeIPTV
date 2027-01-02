@@ -598,14 +598,6 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
             return {"ok": True, "muted": bool(getattr(p, "_muted", False))}
         raise ValueError(f"unknown action: {action}")
 
-    def _phone_channels(self, rows: list[dict]) -> dict[str, Any]:
-        """The phone's list of *rows*, whole (a request builds it on the
-        server's thread from _phone_shown)."""
-        got = self._phone_shown(rows)
-        listed, icons = _listed(got["rows"], got["numbers"], got["picons"])
-        return {"channels": listed, "favorites": got["favorites"],
-                "folders": got.get("folders", []), "_icons": icons}
-
     def _phone_shown(self, rows: list[dict]) -> dict[str, Any]:
         """What the lists show of *rows*, with what the server's thread
         needs to turn them into the phone's (_listed)."""
@@ -686,9 +678,15 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         favs = getattr(self, "favs", None)
         version = getattr(favs, "version", None)
         unlocked = bool(getattr(getattr(self, "parental", None), "session_unlocked", False))
+        # The categories left out: one locked or hidden since, or the lock
+        # shut again, goes from a page that is open too.
+        overrides = getattr(self, "overrides", None)
+        left_out = tuple(sorted(overrides.excluded_ids("live", include_locked=not unlocked))) \
+            if overrides is not None else ()
         # Everything the favourites as listed depend on: the store, its
         # changes, a locked folder opened, the profile and its limits.
-        key = (pid, id(self.client), active, locked, kids_ver, id(favs), version, unlocked)
+        key = (pid, id(self.client), active, locked, kids_ver, id(favs), version, unlocked,
+               left_out)
         memo = self._phone_stamp_memo
         if version is not None and memo is not None and memo[0] == key:
             return memo[1]
@@ -698,7 +696,7 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         folders = "|".join(f"{n}\x1f{look.icon}\x1f{look.accent}\x1f"
                            + ",".join(str(f.get("stream_id")) for f in self._favorite_channels(n))
                            for n, look in self._phone_folder_looks())
-        raw = f"{pid}|{id(self.client)}|{active}|{locked}|{kids_ver}|{ids}|{folders}"
+        raw = f"{pid}|{id(self.client)}|{active}|{locked}|{kids_ver}|{ids}|{folders}|{left_out}"
         stamp = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
         self._phone_stamp_memo = (key, stamp)
         return stamp
@@ -764,7 +762,7 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         locked = getattr(self, "_profile_locked", lambda: False)()
         if locked:
             # Who is watching waits for a PIN at start: said, and nothing of
-            # the profile's shown (the lists come empty, _phone_channels).
+            # the profile's shown (the lists come empty, _phone_shown).
             out["locked"] = True
             note = tr("phone_page_locked")
         if note:
