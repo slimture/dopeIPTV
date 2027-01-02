@@ -332,3 +332,62 @@ def test_a_film_alone_has_every_file_that_begins_with_its_name(tmp_path):
 def test_the_same_film_in_two_files_shares_its_subtitles(tmp_path):
     _folder(tmp_path, "Film.mkv", "Film.mp4", "Film.sv.srt")
     assert _names(tmp_path, "Film.mkv") == _names(tmp_path, "Film.mp4") == ["Film.sv.srt"]
+
+
+class _Core(dict):
+    track_list: list = []
+
+    def command(self, *a):
+        self.track_list = [*self.track_list, {"id": len(self.track_list), "type": "sub", "external": True,
+                                              "external-filename": a[1], "title": a[3], "lang": a[4]}]
+
+
+def _shown(tmp_path, mode, langs, files=(), inside=(), selected=None):
+    """What the subtitle setting shows of a film with the subtitle *files*
+    beside it and the tracks *inside* it ("swe", "eng forced"): a file's
+    words, a track's, or None."""
+    from types import SimpleNamespace
+
+    from dopeiptv.media.tracks import TracksMixin
+    for f in files:
+        (tmp_path / f"Film.{f}.srt").write_text(SRT)
+    kept = dict(zip(("sub_lang", "sub_lang2"), langs, strict=False))
+    core = _Core()
+    p = TracksMixin()
+    p._settings = SimpleNamespace(value=lambda k, d=None: kept.get(k, d))
+    p.video = SimpleNamespace(mpv=core)
+    p._sub_defaults(mode, False, core.__setitem__)
+    assert core["sub-visibility"] is (mode == "forced")
+    core.track_list = [{"id": 0, "type": "video"}] + [
+        {"id": n, "type": "sub", "lang": t.split()[0], "forced": "forced" in t, "default": "default" in t,
+         "selected": t == selected} for n, t in enumerate(inside, 1)]
+    p._beside = _looked(beside.for_play(str(tmp_path / "Film.mkv"), []))
+    p._beside.poll(core)
+    p._apply_sub_rule(core)
+    assert p._sub_rule is None
+    if not core["sub-visibility"]:
+        return None
+    sid = core["sid"]
+    if sid == "auto":
+        return selected
+    t = core.track_list[sid]
+    return os.path.basename(t["external-filename"])[5:-4] if t.get("external") else inside[sid - 1]
+
+
+@pytest.mark.parametrize("mode", ["lang", "auto"])
+@pytest.mark.parametrize("langs, files, inside, selected, shown", [
+    (("swe", "eng"), ("en", "sv"), (), None, "sv"),                     # #95's folder, the order of its names
+    (("eng", "swe"), ("en", "sv"), (), None, "en"),
+    (("swe", "eng"), ("en",), (), None, "en"),                          # the fallback where there is no other
+    (("swe", "eng"), (), ("eng", "swe"), "eng", "swe"),
+    (("swe", "eng"), (), ("swe", "eng"), "swe", "swe"),
+    (("swe", "eng"), ("sv",), ("eng",), "eng", "sv"),                   # the film's own in the fallback alone
+    (("swe",), ("sv",), ("swe",), "swe", "swe"),                        # the one chosen already stays
+    (("swe",), (), ("swe", "sv"), "sv", "sv"),
+    (("swe", "eng"), ("en", "sv.forced"), (), None, "en"),              # signs alone are no subtitles in it
+    (("swe", "eng"), (), ("eng", "swe forced"), "eng", "eng"),
+    (("swe", "eng"), (), ("swe forced", "eng"), None, "swe forced"),    # first in the film: as ever
+    (("ger",), ("en", "sv"), (), None, None),
+])
+def test_the_languages_are_taken_in_the_person_s_order(tmp_path, mode, langs, files, inside, selected, shown):
+    assert _shown(tmp_path, mode, langs, files, inside, selected) == shown

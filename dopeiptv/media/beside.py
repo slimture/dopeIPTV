@@ -35,6 +35,7 @@ class _File:
     title: str
     plain: bool         # named as the video alone: no language, no kind
     default: bool
+    forced: bool        # marked so: signs and foreign speech alone
     akin: bool = False  # the same film's, named otherwise: for the person to pick
 
 
@@ -98,14 +99,14 @@ class Beside:
                     continue
                 w = f.words
                 self._files.append(_File(_subtitle_to_load(f.path, self._unsaid), w.lang, _title(f),
-                                         not (w.lang or w.forced or w.sdh), w.default))
+                                         not (w.lang or w.forced or w.sdh), w.default, w.forced))
             for f in subtitle_files.akin(self.url)[:MOST - len(self._files)]:
                 if self._over:
                     return
                 if _same(f.path) not in self._have and _holds_subtitles(f.path):
                     # By its whole name, which says which cut it is of.
                     self._files.append(_File(_subtitle_to_load(f.path, self._unsaid), f.words.lang,
-                                             os.path.basename(f.path), False, False, True))
+                                             os.path.basename(f.path), False, False, f.words.forced, True))
         except Exception as e:
             if not self._over:
                 log.debug("subtitles beside the file not looked for: %s", type(e).__name__)
@@ -146,6 +147,11 @@ class Beside:
         of another cut: only the person picks one."""
         paths = {f.path for f in self._added or () if f.akin}
         return [t for t in subs if t.get("external-filename") not in paths] if paths else subs
+
+    def forced(self, track: dict) -> bool:
+        """Whether *track* is a file beside the video whose name says forced."""
+        path = track.get("external-filename")
+        return bool(path) and any(f.forced and f.path == path for f in self._added or ())
 
     def best(self, subs: list[dict]) -> dict | None:
         """The one "On" shows where none is in a language asked for: the one

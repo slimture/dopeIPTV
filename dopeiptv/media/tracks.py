@@ -44,14 +44,19 @@ _SUB_LANG_TAGS = {
 }
 
 
-def _in_language(track: dict, langs) -> bool:
-    """Whether a subtitle *track* is in one of *langs*: by its language tag,
-    or - a track with none - by its title when that is a language's code
-    ("swe"): a provider's stream names its track so and tags nothing."""
-    tag = track.get("lang")
-    if tag:
-        return channel_prefs.same_language(tag, langs)
-    return channel_prefs.same_language(track.get("title"), langs)
+def _language_place(track: dict, langs) -> int | None:
+    """How far down *langs*, the person's order, a subtitle *track*'s
+    language is; None in none of them. By its language tag, or - a track with
+    none - by its title when that is a language's code ("swe"): a provider's
+    stream names its track so and tags nothing."""
+    tag = track.get("lang") or track.get("title")
+    return next((n for n, one in enumerate(langs) if channel_prefs.same_language(tag, (one,))), None)
+
+
+def _only_signs(track: dict, near: Any) -> bool:
+    """Whether a subtitle *track* is marked as forced - by the film, or by
+    the name of a file beside it (*near*, beside.Beside)."""
+    return bool(track.get("forced") or (near is not None and near.forced(track)))
 
 
 def _main_captions(subs: list[dict], mode: str, langs) -> dict | None:
@@ -314,8 +319,9 @@ class TracksMixin:
         flags default or forced, or (by language) one in a language asked
         for. The same tracks the player showed before tracks were chosen hidden.
 
-        In "auto" a track in a language chosen in Settings comes first, as
-        the player's own default has it; else the one the file flags - taken, once,
+        In "auto" a track in a language chosen in Settings comes first - the
+        first language before the fallback, whatever order the tracks are in -
+        as the player's own default has it; else the one the file flags - taken, once,
         at the very start, what the player itself picked before. A track tagged by
         its name alone ("swe" as its title) counts as that language
         (_in_language). Subtitle tracks that come after the picture and
@@ -343,20 +349,24 @@ class TracksMixin:
         sel = next((t for t in subs if t.get("selected")), None)
         if near is not None:
             subs = near.choosable(subs)
-        wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
+        # The first in the language wanted most. Only the signs in a better
+        # one ("forced") are no reason to pass by all that is said.
+        spoken = [(at, n) for n, t in enumerate(subs) if (at := _language_place(t, langs)) is not None]
+        spoken = [p for p in spoken if p is spoken[0] or not _only_signs(subs[p[1]], near)]
+        wanted = subs[min(spoken)[1]] if spoken else None
+        place = _language_place(sel, langs) if sel is not None else None
+        if place is not None and (not spoken or place <= min(spoken)[0]):
+            wanted = sel                  # the one chosen is in that language already
         if wanted is None:
             wanted = _main_captions(subs, mode, langs)
         flagged = (next((t for t in subs if t.get("default")), None)
                    or next((t for t in subs if t.get("forced")), None))
         if mode == "auto":
-            if wanted is not None and sel is not None and _in_language(sel, langs):
-                wanted = sel              # the one chosen is in the language already
             if wanted is None and near is not None:
                 wanted = near.best(subs)
             _show_track(self, m, sel, wanted or flagged)
             return
-        if mode == "lang" and wanted is not None and not (sel is not None
-                                                           and _in_language(sel, langs)):
+        if mode == "lang" and wanted is not None and wanted is not sel:
             _show_track(self, m, sel, wanted)
             return
         if sel is None:
@@ -364,7 +374,7 @@ class TracksMixin:
             _show_track(self, m, None, flagged)
             return
         if (sel.get("default") or sel.get("forced")
-                or (mode == "lang" and _in_language(sel, langs))):
+                or (mode == "lang" and wanted is sel)):
             try:
                 m["sub-visibility"] = True
             except Exception:
