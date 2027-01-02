@@ -3052,6 +3052,11 @@ jobs:
           rm -f rel/SHA256SUMS rel/SHA256SUMS.sig
           (cd rel && sha256sum -- * > ../SHA256SUMS)
           cat SHA256SUMS
+      - name: Every file it must have is there
+        # A build can be green and its files still lost on the way here.
+        env:
+          REPLACE: ${{ inputs.replace_macos_dmg }}
+        run: '[ -n "$REPLACE" ] || python3 tools/release_files.py rel "$TAG"'
       - name: Sign the release's checksums
         # The one step that is handed the update key. It runs the signing
         # tool - the repository's own code on Python's own library (-I -S) -

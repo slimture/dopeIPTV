@@ -221,7 +221,9 @@ is handed to one step in each of `release.yml` (the `checksums` job) and
 `nightly.yml` (`publish`, and `add-mac`, which signs a list again only when
 it carries that key's signature already - `tools/nightly_add.py`): jobs that
 build and install nothing, where the
-step runs `python3 -I -S tools/sign_sums.py` and nothing else. After a
+step runs `python3 -I -S tools/sign_sums.py` and nothing else. Before a
+release is signed, `tools/release_files.py` stops it when a file it must have
+is not attached (the Intel Mac's alone may be missing). After a
 release or test build is published, an `attest` job records where its files
 were made (GitHub's artifact attestations: `gh attestation verify <file>
 --repo slimture/dopeIPTV`); it may fail without failing the run.

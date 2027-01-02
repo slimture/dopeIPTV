@@ -52,6 +52,9 @@ else
     say "Merging origin/testing into main"
     git checkout main
     git merge --ff-only origin/main
+    # Only what GitHub has, and has tested: never a commit that is here alone.
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
+        || die "main here has commits origin/main lacks - push them and let CI pass first"
     # origin/testing, never the local branch: that is the mistake this exists for.
     git merge --no-edit origin/testing
 fi
