@@ -78,6 +78,7 @@ def _ctx(settings, pin_ok: bool):
     w.mode = "vod"
     w.favs = FavoriteStore(settings, "favorites_a")
     w._load_categories = lambda: None
+    w._refresh_nav_status = lambda: None
     w._request_unlock = mock.Mock(return_value=pin_ok)
     w._set_category_flag = lambda cid, **f: MainWindow._set_category_flag(
         w, cid, **f)
