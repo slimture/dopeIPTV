@@ -701,6 +701,35 @@ def test_a_favourites_list_that_may_be_there_is_not_made_again(monkeypatch):
     assert _client("lists")._ensure_fav_list() is None and made == []
 
 
+def test_a_favourites_list_deleted_at_trakt_is_made_anew(monkeypatch):
+    lists: dict = {}
+    made = []
+
+    def post(url, json=None, **_k):
+        if url.endswith("/users/me/lists"):
+            made.append(json["name"])
+            lists["new"] = []
+            return _Answer({"ids": {"slug": "new"}}, 201)
+        slug = url.split("/")[-2]
+        if slug not in lists:
+            return _Answer({}, 404)
+        lists[slug].append(json)
+        return _Answer({}, 201)
+    monkeypatch.setattr(T.requests, "get", lambda *a, **k: _Answer([]))
+    monkeypatch.setattr(T.requests, "post", post)
+    tc = _client("deleted_list", trakt_fav_list_slug="deleted")
+    tc.add_favorite(7, "vod")
+    tc.add_favorite(8, "series")
+    assert made == [T.TraktClient.FAV_LIST_NAME]
+    assert lists["new"] == [{"movies": [{"ids": {"tmdb": 7}}]}, {"shows": [{"ids": {"tmdb": 8}}]}]
+    # Still refused once it is made: an error, not a list after another.
+    monkeypatch.setattr(T.requests, "post", lambda url, **_k: made.append(url) or (
+        _Answer({"ids": {"slug": "x"}}, 201) if url.endswith("/lists") else _Answer({}, 404)))
+    with pytest.raises(RuntimeError):
+        tc.add_favorite(9, "vod")
+    assert sum(1 for url in made if url.endswith("/me/lists")) == 1
+
+
 class _Pages:
     """A Trakt that hands lists out in pages of at most *most* rows."""
 

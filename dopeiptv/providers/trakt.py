@@ -685,12 +685,18 @@ class TraktClient:
         return {key: [{"ids": {"tmdb": int(tmdb_id)}}]}
 
     def add_favorite(self, tmdb_id: int, kind: str) -> None:
-        slug = self._ensure_fav_list()
-        if not slug:
-            return
-        r = requests.post(f"{API}/users/me/lists/{slug}/items",
-                          json=self._fav_items(tmdb_id, kind),
-                          headers=self._headers(), timeout=15)
+        for again in (False, True):
+            slug = self._ensure_fav_list()
+            if not slug:
+                return
+            r = requests.post(f"{API}/users/me/lists/{slug}/items",
+                              json=self._fav_items(tmdb_id, kind),
+                              headers=self._headers(), timeout=15)
+            if again or r.status_code != 404:
+                break
+            # The list was deleted at Trakt: looked for, and made, anew.
+            if self._kept.value("trakt_fav_list_slug", "") == slug:
+                self._kept.put({"trakt_fav_list_slug": ""})
         r.raise_for_status()
 
     def remove_favorite(self, tmdb_id: int, kind: str) -> None:
