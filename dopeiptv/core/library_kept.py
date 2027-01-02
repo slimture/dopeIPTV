@@ -6,7 +6,8 @@ takes minutes, and a device saw nothing until it was over.
 A file a folder beside the songs' tags (``meta`` in the cache), this user's
 alone, whole or not at all, never over ``FILE_MAX``. It holds names and
 paths and is never in a backup. ``tidy`` takes away those of folders shared
-no more, ``forget_all`` every one: a recording hidden from the devices
+no more and the songs' tags kept of them (``music_<id>.json``, services/
+server_music.py), ``forget_all`` every list: a recording hidden from the devices
 (core/recording.py) is not to be named from a list made before. Who reads
 one checks every path in it, and a file is still opened only after the
 server's own checks."""
@@ -24,6 +25,7 @@ from .log import log
 from .music import read_file, write_file
 
 _PREFIX = "shared_"
+_TAGS = "music_"
 _FID = re.compile(r"f_[0-9a-f]{20}")
 FORMAT = 1
 
@@ -58,13 +60,17 @@ def save(fid: str, data: dict[str, Any]) -> bool:
             "utf-8", "surrogatepass"))
 
 
-def tidy(keep: Collection[str]) -> None:
-    """The lists of folders that are not among *keep* (their ids) taken away."""
+def tidy(keep: Collection[str], kinds: tuple[str, ...] = (_PREFIX, _TAGS)) -> None:
+    """What is kept of folders that are not among *keep* (their ids) taken
+    away: their lists and their songs' tags."""
     folder = _folder()
     if not folder:
         return
-    for path in glob.glob(os.path.join(glob.escape(folder), _PREFIX + "*.json")):
-        if os.path.basename(path)[len(_PREFIX):-len(".json")] not in keep:
+    for kind in kinds:
+        for path in glob.glob(os.path.join(glob.escape(folder), kind + "*.json")):
+            fid = os.path.basename(path)[len(kind):-len(".json")]
+            if fid in keep or kind == _TAGS and not _FID.fullmatch(fid):
+                continue            # the app's own Music keeps files there too
             try:
                 os.unlink(path)
             except OSError as e:
@@ -72,4 +78,6 @@ def tidy(keep: Collection[str]) -> None:
 
 
 def forget_all() -> None:
-    tidy(())
+    """Every list; not the tags, which name no recording and take hours to
+    read again on a large share."""
+    tidy((), (_PREFIX,))

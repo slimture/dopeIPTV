@@ -216,10 +216,14 @@ def test_a_drive_that_comes_back_has_its_list_at_once(house, monkeypatch):
 
 def test_a_hidden_recording_and_a_folder_no_longer_shared_leave_nothing_kept(house, cache):
     api, settings, _root = house
-    assert len(list(cache.glob("shared_*.json"))) == 1
+    assert len(list(cache.glob("shared_*.json"))) == len(list(cache.glob("music_f_*.json"))) == 1
+    (cache / "music_away.json").write_text("{}")        # the app's own Music's
+    library_kept.forget_all()
+    assert not list(cache.glob("shared_*.json")) and list(cache.glob("music_f_*.json"))
     _share(settings)
     api.library.look()
-    _until(lambda: not list(cache.glob("shared_*.json")), "the list of a folder shared no more")
+    _until(lambda: not list(cache.glob("music_f_*.json")), "the tags of a folder shared no more")
+    assert (cache / "music_away.json").exists()
     library_kept.save("f_" + "0" * 20, {"films": []})
     assert list(cache.glob("shared_*.json"))
     library_kept.forget_all()
