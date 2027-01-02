@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dopeiptv.core import connections, rtsp, tuners
+from dopeiptv.core import connections, dest_guard, rtsp, tuners
 from dopeiptv.core.connections import Use
 from dopeiptv.i18n import LocalizedError, tr
 from dopeiptv.providers import lan_scan, satip
@@ -329,6 +329,36 @@ def test_a_list_the_person_gives_wins_with_its_guide(fake, tmp_path):
                                      "m3u": f"{lst.as_uri()} {srv.base}/channels.m3u"})
     two.authenticate()
     assert len(two.live_streams()) == 4
+
+
+@pytest.mark.parametrize("address, home_ok, outside", [
+    ("https://lists.example/astra.m3u", False, True), ("https://lists.example/astra.m3u", True, True),
+    ("http://192.168.1.60/astra.m3u", False, False)])
+def test_a_list_on_the_internet_never_leads_home(monkeypatch, address, home_ok, outside):
+    """The server is at home, so the words of a list published on the
+    internet were taken as a home source's: its guide address was fetched
+    from this computer, its logo too, and a channel was the router's page."""
+    text = ('#EXTM3U url-tvg="http://127.0.0.1:8080/admin?reboot=1"\n'
+            f'#EXTINF:0 tvg-logo="http://127.0.0.1/logo",Tunes\nrtsp://sat.ip/?{ASTRA}\n'
+            '#EXTINF:0 tvg-logo="http://192.168.1.1/l.png",Router\nhttp://192.168.1.1/setup.cgi\n'
+            '#EXTINF:0 tvg-logo="https://l.example/l.png",Elsewhere\nhttp://tv.example/1.ts\n')
+    monkeypatch.setattr(dest_guard, "_OUTSIDE", {})
+    monkeypatch.setattr(SatIPClient, "_read_list", lambda self, address, named=False: text)
+    monkeypatch.setattr(SatIPClient, "_find_description", lambda self: {
+        "name": "x", "model": "", "manufacturer": "", "udn": "", "caps": {}, "m3u": "", "location": ""})
+    c = make_client({"id": "", "kind": "satip", "server": "192.168.1.50",
+                     "options": {"m3u": address, "home_addresses": home_ok}})
+    c.authenticate()
+    rows = {r["name"]: r for r in c.live_streams()}
+    assert c.live_url(rows["Tunes"]["stream_id"]).startswith("rtsp://192.168.1.50:554/?src=1")
+    assert c.live_url(rows["Elsewhere"]["stream_id"]) == "http://tv.example/1.ts"
+    assert rows["Elsewhere"]["stream_icon"] == "https://l.example/l.png"
+    assert ("Router" in rows) is (home_ok or not outside)
+    if home_ok or not outside:
+        assert rows["Router"]["stream_icon"] == "http://192.168.1.1/l.png"
+    assert rows["Tunes"]["stream_icon"] == ("" if outside else "http://127.0.0.1/logo")
+    assert c.epg_url == ("" if outside else "http://127.0.0.1:8080/admin?reboot=1")
+    assert dest_guard._outside_name("l.example") is (outside and not home_ok)
 
 
 def test_no_list_and_an_unreadable_one_say_what_to_do(fake, tmp_path):

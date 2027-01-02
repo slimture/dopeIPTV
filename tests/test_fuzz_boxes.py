@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from dopeiptv.core import stream_address
 from dopeiptv.core._lazy_requests import requests
 from dopeiptv.i18n import LocalizedError
 from dopeiptv.providers import boxes, dlna, epg, mediaserver, satip
@@ -300,10 +301,14 @@ def test_fuzz_dlna_and_satip_descriptions():
         for e in entries[:20]:
             satip.tuning(e["url"]), satip.channel_key(e["url"], e["name"]), satip.system_of(e["url"])
             satip.service_pid(e["url"])
+        kept, guide = SatIPClient("192.168.1.50")._from_outside(entries, _guide)
+        for word in [guide] + [e["logo"] for e in kept]:
+            assert not stream_address.picture_refusal(word, home=True), word
         satip.split_lists(text)
         return entries
     fz.fuzz("satip-m3u", m3u, lambda rng: fz.decoded(fz.mutate_text(rng, SERVER_M3U, tokens=(
-        "#EXTINF:", ",", "?", "&", "=", "freq=", "msys=", "pids=", "src=", "rtsp://", "\n"))))
+        "#EXTINF:", ",", "?", "&", "=", "freq=", "msys=", "pids=", "src=", "rtsp://", "\n",
+        'tvg-logo="', 'url-tvg="', "http://127.0.0.1/", "http://192.168.1.1/"))))
 
 
 def test_stable_ids_that_hash_alike_take_linear_time(monkeypatch):

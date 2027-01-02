@@ -24,7 +24,9 @@ list reordered, a channel renamed or an audio track added, a favourite
 stays. An address that tunes is put on the server's own address and RTSP
 port: lists published for everyone name ``sat.ip`` or an example address.
 A server's own other addresses (Tvheadend's ``/stream/channelid/...``) are
-kept, one naming the loopback put on the server's address.
+kept, one naming the loopback put on the server's address. A list read from
+the internet is held to what any source there may name: its guide, its logos
+and its addresses that tune nothing never lead home (``_from_outside``).
 
 Playback: the RTSP address (``rtsp://host:554/?src=1&freq=11494&pol=h&
 msys=dvbs2&sr=22000&pids=0,...``), opened by the player itself -
@@ -73,7 +75,7 @@ from typing import Any, Iterable
 from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
-from ..core import rtsp, safe_xml, tuners
+from ..core import dest_guard, rtsp, safe_xml, stream_address, tuners
 from ..core._lazy_requests import requests
 from ..core.log import log
 from ..i18n import LocalizedError, tr
@@ -538,6 +540,8 @@ class SatIPClient(BoxClient):
             if not entries:
                 continue
             read += 1
+            if address.lower().startswith(("http://", "https://")) and stream_address.on_internet(address):
+                entries, tvg = self._from_outside(entries, tvg)
             guide = guide or tvg
             rows += self._channels(entries, group, keys)
         if not read:
@@ -545,6 +549,26 @@ class SatIPClient(BoxClient):
         self.epg_url = guide
         self.guide_note = "" if guide else tr("satip_no_guide")
         return rows, []
+
+    def _from_outside(self, entries: list[dict], guide: str) -> tuple[list[dict], str]:
+        """What a channel list on the internet says, held to what any source
+        there may name (core/stream_address.py) though this server is at
+        home: what it tunes goes to the server whatever host it names; any
+        other address, a logo or the guide never leads to this computer, a
+        link-local host or - unless the source was let in there - a device
+        of the home network."""
+        home_ok = stream_address.home_allowed(self.options)
+
+        def kept(address: str) -> str:
+            if not address or stream_address.picture_refusal(address, home=not home_ok):
+                return ""
+            if not home_ok:
+                dest_guard.note_outside(address)
+            return address
+        out = [dict(e, logo=kept(e["logo"])) for e in entries
+               if tuning(e["url"]) is not None
+               or stream_address.played(e["url"], True, "satip", internet=True, home_ok=home_ok)]
+        return out, kept(guide) if guide.lower().startswith(("http://", "https://")) else ""
 
     def _channels(self, entries: list[dict], group: str, keys: set[str]) -> list[dict]:
         everything = group or tr("box_channels")
