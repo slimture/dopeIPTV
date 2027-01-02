@@ -472,3 +472,28 @@ def test_the_player_loads_and_remembers_subtitle_files():
         env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     assert "PLAYER_SUBS_OK" in proc.stdout, (
         f"stdout={proc.stdout!r}\nstderr={proc.stderr[-2500:]!r}")
+
+
+def test_an_answer_of_another_shape_finds_nothing_rather_than_fail():
+    """The site's answer with one hit of an odd shape among good ones: the
+    good ones are shown."""
+    odd = [{"attributes": {"files": {"a": 1}}}, {"attributes": {"files": 5}},
+           {"attributes": {"files": [{"file_id": float("inf")}]}}, 7]
+    plain = _hit(1)
+    plain["attributes"]["feature_details"] = "Big Buck Bunny"
+    s = _Session({("GET", "/subtitles"): _Resp(data={"data": [*odd, plain, _hit(2)]})})
+    c = osub.OpenSubtitles("k", session=s)
+    assert sorted(r["file_id"] for r in c.search(query="x")) == [1, 2]
+    for data in ([], ["x"], 5, {"data": 5}, {"data": {"a": 1}}):
+        s.routes[("GET", "/subtitles")] = _Resp(data=data)
+        assert c.search(query="x") == []
+
+
+@pytest.mark.parametrize("link", ["https://127.0.0.1:8443/x", "https://192.168.1.1/x", "https://nas.local/x",
+                                  "https://localhost/x"])
+def test_a_download_is_never_fetched_from_home(link):
+    s = _Session({("POST", "/download"): _Resp(data={"link": link}), ("FILE", link): _Resp(body=b"1")})
+    with pytest.raises(LocalizedError) as e:
+        osub.OpenSubtitles("k", session=s).download(1)
+    assert e.value.key == "subs_err_bad_file"
+    assert not [x for x in s.calls if x[0] == "FILE"]

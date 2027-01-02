@@ -885,3 +885,45 @@ def test_fuzz_local_picture_names():
     fz.fuzz("local-picture-names", target, make, seeds=[(s, s[0], False, 1) for s in seeds])
     fz.linear(lambda names: local_art.Names(names).for_video("x.mkv", False, (".mkv",)),
               lambda n: [f"Film {i}.mkv" for i in range(n)] + ["poster.jpg"], 4000)
+
+
+# -- OpenSubtitles' answers ------------------------------------------------------------
+
+def test_fuzz_opensubtitles_answers():
+    """The site's answers of any shape: hits the dialog can show, a file to
+    fetch on the internet alone, or a LocalizedError - nothing else."""
+    from types import SimpleNamespace
+
+    from dopeiptv.core import dest_guard
+    from dopeiptv.i18n import LocalizedError
+    from dopeiptv.providers import opensubtitles as osub
+    hit = {"data": [{"attributes": {"language": "en", "download_count": 5, "release": "A", "files": [
+        {"file_id": 7, "file_name": "a.srt"}], "feature_details": {"title": "T"}}}]}
+    file = {"link": "https://dl.opensubtitles.example/a.srt", "file_name": "a.srt", "remaining": 3}
+    sign_in = {"token": "T", "base_url": "api.opensubtitles.com"}
+    links = ("https://127.0.0.1/x", "https://[", "https://192.168.1.1/x", "http://a.example/x", "https://nas/x")
+
+    def make(rng: random.Random) -> tuple:
+        got = fz.mutate_json(rng, file)
+        if isinstance(got, dict) and rng.random() < 0.4:
+            got["link"] = rng.choice(links)
+        return fz.mutate_json(rng, hit), got, fz.mutate_json(rng, sign_in), rng.choice((200, 200, 200, 401, 406, 500))
+
+    def target(arg: tuple) -> object:
+        answers, status = dict(zip(("/subtitles", "/download", "/login"), arg[:3], strict=True)), arg[3]
+
+        def get(url: str, **_k: object) -> SimpleNamespace:
+            assert url.startswith("https://") and dest_guard.named_kind(url.split("/")[2]) == ""
+            return SimpleNamespace(raise_for_status=lambda: None, iter_content=lambda n: [b"1"])
+        c = osub.OpenSubtitles("k", "me", "pw", session=SimpleNamespace(get=get, request=lambda m, url, **k: (
+            SimpleNamespace(status_code=status, json=lambda: answers["/" + url.rsplit("/", 1)[1]]))))
+        try:
+            rows = c.search(query="x")
+            assert all(isinstance(r["file_id"], int) and isinstance(r["title"], str) for r in rows)
+            return c.download(7), rows
+        finally:
+            assert c._base.split("/")[2].endswith("opensubtitles.com")
+    try:
+        fz.fuzz("opensubtitles", target, make, allowed=(LocalizedError,))
+    finally:
+        dest_guard.forget_names()

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import APP_NAME, VERSION
+from ..core import dest_guard, stream_address
 from ..core._lazy_requests import requests
 from ..core.log import log
 from ..i18n import LocalizedError, tr
@@ -102,15 +103,17 @@ def _row(entry: Any) -> dict | None:
     attrs = (entry or {}).get("attributes") if isinstance(entry, dict) else None
     if not isinstance(attrs, dict):
         return None
-    files = attrs.get("files") or []
-    if len(files) != 1 or not isinstance(files[0], dict):
+    files = attrs.get("files")
+    if not isinstance(files, list) or len(files) != 1 or not isinstance(files[0], dict):
         return None
     try:
         file_id = int(files[0].get("file_id") or "")
         downloads = int(attrs.get("download_count") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    feature = attrs.get("feature_details") or {}
+    feature = attrs.get("feature_details")
+    if not isinstance(feature, dict):
+        feature = {}
     return {
         "file_id": file_id,
         "language": str(attrs.get("language") or ""),
@@ -180,7 +183,7 @@ class OpenSubtitles:
         err.status = r.status_code  # type: ignore[attr-defined]
         raise err
 
-    def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+    def _call(self, method: str, path: str, **kwargs: Any) -> dict:
         if not self.api_key:
             raise LocalizedError("subs_need_key")
         try:
@@ -190,12 +193,13 @@ class OpenSubtitles:
         except requests.RequestException as e:
             log.info("opensubtitles: %s %s failed: %s", method, path, e)
             raise LocalizedError("subs_err_network") from e
-        return self._answer(r)
+        data = self._answer(r)
+        return data if isinstance(data, dict) else {}
 
     def login(self) -> None:
         """Sign in, so downloads count against the account's allowance."""
         data = self._call("POST", "/login", json={
-            "username": self.username, "password": self.password}) or {}
+            "username": self.username, "password": self.password})
         self._token = str(data.get("token") or "")
         base = str(data.get("base_url") or "")
         # Paying members are sent to a host of their own. Only ever one of
@@ -227,8 +231,9 @@ class OpenSubtitles:
         # The API answers a request with its parameters out of order with a
         # redirect to the sorted one: sorted here, it is one round trip.
         data = self._call("GET", "/subtitles",
-                          params=sorted(params.items())) or {}
-        rows = [r for r in (_row(e) for e in data.get("data") or []) if r]
+                          params=sorted(params.items()))
+        hits = data.get("data")
+        rows = [r for r in (_row(e) for e in (hits if isinstance(hits, list) else [])) if r]
         return rank(rows)
 
     def _download_link(self, file_id: int) -> dict:
@@ -236,7 +241,7 @@ class OpenSubtitles:
         said in the user's language, with what to do about it."""
         try:
             return self._call("POST", "/download",
-                              json={"file_id": int(file_id)}) or {}
+                              json={"file_id": int(file_id)})
         except LocalizedError as e:
             if (getattr(e, "status", None) not in _QUOTA_STATUS
                     and not _QUOTA_WORDS.search(str(e))):
@@ -263,8 +268,10 @@ class OpenSubtitles:
             self.login()
             data = self._download_link(file_id)
         link = str(data.get("link") or "")
-        if not link.startswith("https://"):
+        # Never this computer nor the home network, whatever the answer says.
+        if not link.startswith("https://") or stream_address.picture_refusal(link, home=True):
             raise LocalizedError("subs_err_bad_file")
+        dest_guard.note_outside(link)
         left = data.get("remaining")
         self.remaining = left if isinstance(left, int) else None
         try:
