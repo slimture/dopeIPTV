@@ -701,8 +701,10 @@ class MPV:
             if self._player is None or self._opened != self._entry:
                 raise RuntimeError("nothing plays")
             # "cached": listed, never taken for the title's own by itself (media/beside.py).
-            own = self._add_text(self._player, path, title,
-                                 language or (how != "cached" and named and named[1]) or "")
+            if not language and how != "cached" and "://" not in path:
+                from ..core import subtitle_files
+                language = (named and named[1]) or subtitle_files.spelled_out(path)
+            own = self._add_text(self._player, path, title, language or (how != "cached" and named and named[1]) or "")
             if how == "cached":
                 self._listed.add(own)
         if how == "select":

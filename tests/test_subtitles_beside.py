@@ -98,6 +98,33 @@ def test_the_player_lists_them_and_picks_none_by_itself(tmp_path):
         core.terminate()
 
 
+@pytest.mark.parametrize("name, lang", [
+    ("A Film.Thai.ssa", "th"), ("A Film (Director Cut).thai.forced.ass", "th"),
+    ("Film (2004) - English.srt", "en"), ("Film_Svenska.srt", "sv"),
+    ("English.srt", ""), ("A Film (2004).srt", ""), ("The Thai Cave.srt", ""), ("A Film.th.srt", "")])
+def test_a_language_spelled_out_last_in_a_file_s_name(name, lang):
+    assert subtitle_files.spelled_out("/films/" + name) == lang
+
+
+@needs_player
+def test_a_picked_file_has_the_language_its_name_says(tmp_path):
+    film = _film(tmp_path)
+    core = playing_core()
+    try:
+        core.play(film)
+        assert until(lambda: core.track_list)
+        for n, (name, lang) in enumerate((("Other.Thai.srt", "th"), ("Other.de.srt", "de"), ("Other.srt", "")), 1):
+            (tmp_path / name).write_text("1\n00:00:00,000 --> 00:00:09,000\nWords\n", encoding="utf-8")
+            core.command("sub-add", str(tmp_path / name), "select", "", "")
+
+            def subs():
+                return [t for t in core.track_list if t["type"] == "sub"]
+            assert until(lambda n=n: len(subs()) == n)
+            assert (subs()[-1].get("lang") or "") == lang
+    finally:
+        core.terminate()
+
+
 _CHILD = r"""
 import os, sys, time
 from PyQt6.QtCore import QSettings

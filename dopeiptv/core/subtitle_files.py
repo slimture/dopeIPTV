@@ -121,6 +121,16 @@ def lang_of(word: str) -> str:
     return ""
 
 
+def spelled_out(path: str) -> str:
+    """The language a subtitle file's name ends with as a word ("Film.Thai.ssa",
+    "Film (2004) - English.srt"), else "". The short codes are the player's own
+    to read (media/dope_core.py); this is also what an old file's letters are
+    read by, where nothing in the file says it."""
+    words = re.split(r"[._\-\s\[\]()]+", os.path.splitext(os.path.basename(path))[0])
+    words = [w for w in words if w and w.lower() not in _FORCED | _SDH | _DEFAULT]
+    return _NAMED.get(words[-1].lower(), "") if len(words) > 1 else ""
+
+
 def name_of(lang: str) -> str:
     """A language's name in English for *lang* ("pt-BR": "Portuguese
     (BR)"), else ""."""
