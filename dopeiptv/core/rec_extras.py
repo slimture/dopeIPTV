@@ -358,6 +358,13 @@ def check_post(command: str, timeout: float = 20.0) -> Check:
     if not (command or "").strip():
         return Check(INFO, "nerd_ck_mpv_empty")
     tmp = tempfile.mkdtemp(prefix="dopeiptv-post-test-")
+    try:
+        return _check_post_in(tmp, command, timeout)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _check_post_in(tmp: str, command: str, timeout: float) -> Check:
     sample = os.path.join(tmp, "dopeIPTV test.ts")
     with open(sample, "wb") as fh:
         fh.write(b"\x47" + b"\xff" * 187)
@@ -381,8 +388,6 @@ def check_post(command: str, timeout: float = 20.0) -> Check:
     except OSError as e:
         lines.append(f"Error: {type(e).__name__}: {e}")
         return Check(FAIL, "nerd_ck_post_bad", {}, "\n".join(lines))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
     ms = int((time.monotonic() - t0) * 1000)
     lines.append(f"Exit code: {out.returncode} ({ms} ms)")
     if out.stdout.strip():

@@ -187,6 +187,15 @@ def test_the_command_check_says_what_happened(tmp_path):
     assert (c.state, c.key) == (WARN, "nerd_ck_post_slow")
 
 
+def test_the_command_check_leaves_no_folder_behind(tmp_path, monkeypatch):
+    """One that could not be read left its test recording in the computer's
+    temporary folder, once for each try."""
+    monkeypatch.setattr(rec_extras.tempfile, "tempdir", str(tmp_path))
+    c = rec_extras.check_post('notify-send "{title}')
+    assert (c.state, c.key) == (FAIL, "nerd_ck_post_bad") and os.listdir(tmp_path) == []
+    assert rec_extras.check_post(_marker_cmd()).state == OK and os.listdir(tmp_path) == []
+
+
 def test_the_folder_check(tmp_path):
     c = rec_extras.check_folder(str(tmp_path))
     assert c.state in (OK, WARN) and "Writing a test file: ok" in c.detail
