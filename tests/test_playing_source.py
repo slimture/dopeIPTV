@@ -263,6 +263,31 @@ gate.set()
 settle(lambda: len(told) > 1)
 assert told[-1][0][0] == want and told[-1][1] == SHOW, told
 """,
+    "its_number_in_the_source_in_use_is_another_title": r"""
+film = {"stream_id": 31, "name": "Film", "container_extension": "mkv"}
+opened = []
+w._open_series_page = lambda s, **k: opened.append(s)
+w._pane_may_follow = lambda: True
+paint = w.listw.itemDelegate()
+w._start_playback(w.client.vod_url(31, "mkv"), "Film", None, 31, "movie", item=film)
+assert paint._is_playing(film, "vod") and w._now_key("vod") == "31"
+switch("b")
+theirs = {"stream_id": 31, "name": "Another film"}
+assert not paint._is_playing(theirs, "vod") and w._now_key("vod") == ""
+assert w._mitt_keys() == {"a|vod:31", "|vod:31"}, w._mitt_keys()
+switch("a")
+assert paint._is_playing(film, "vod") and w._now_key("vod") == "31"
+episode(0)
+switch("b")
+assert w._advance_episode(1) is True
+for _ in range(20):
+    app.processEvents()
+w._jump_to_now_playing()
+assert not opened, ("b's series with that number", opened)
+switch("a")
+w._jump_to_now_playing()
+assert opened == [SHOW], opened
+""",
     "a_removed_source_is_not_replaced_by_the_one_in_use": r"""
 episode(0)
 switch("b")

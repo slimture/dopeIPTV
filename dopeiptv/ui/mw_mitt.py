@@ -48,7 +48,6 @@ search is forgotten as the page is left.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from collections.abc import Callable
@@ -62,7 +61,7 @@ from PyQt6.QtCore import QObject, QPoint, Qt, QThreadPool, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMenu
 
-from ..core import fav_look, mitt, places, privacy, profiles, source_load, view_size
+from ..core import fav_look, mitt, places, privacy, profiles, safe_json, source_load, view_size
 from ..core.disk_look import file_there
 from ..core.log import log
 from ..core.privacy import for_log
@@ -76,6 +75,7 @@ from ..media.players import launch_window
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
+from .playing_source import switched_away
 from .mw_sort import CHOICES, folder_choice, folder_sort_key, order_words
 from .qt_i18n import app_locale, format_month, format_when
 from .widgets import submenu
@@ -172,7 +172,7 @@ def _json_of(raw: Any, kind: type) -> Any:
     """A JSON value kept in the settings as *kind* (a list, a dict), or an
     empty one when it is anything else."""
     try:
-        got = json.loads(raw) if isinstance(raw, (str, bytes)) and raw else None
+        got = safe_json.loads(raw) if isinstance(raw, (str, bytes)) and raw else None
     except ValueError:
         got = None
     return got if isinstance(got, kind) else kind()
@@ -1524,8 +1524,8 @@ class _MittMixin:
             if p is None or not getattr(p, "current_url", None):
                 return frozenset()
         series = (now.series_ctx or {}).get("series_id")
-        return frozenset(mitt.playing_keys(now.group or None, now.key,
-                                           self._mitt_active(), series))
+        source = self._playing_src[0] if not now.on_tv and switched_away(self) else self._mitt_active()
+        return frozenset(mitt.playing_keys(now.group or None, now.key, source, series))
 
     def _mitt_mark(self) -> None:
         page = self._mitt_page

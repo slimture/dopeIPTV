@@ -52,6 +52,7 @@ from PyQt6.QtWidgets import (
 from ..core import places
 from ..core.log import log
 from ..i18n import tr
+from .playing_source import switched_away
 
 #: The play kinds the pane follows (a web stream: none).
 FOLLOWED = frozenset({"live", "movie", "episode", "local", "radio", "recording"})
@@ -206,7 +207,7 @@ class _PaneFollowMixin:
         """The key of what plays (here or on a TV) when it is of *groups*,
         else ""."""
         now = self._now_playing()
-        if now is None or now.group not in groups:
+        if now is None or now.group not in groups or (not now.on_tv and switched_away(self)):
             return ""
         return str(now.key)
 
@@ -244,10 +245,9 @@ class _PaneFollowMixin:
             # The queue can advance while someone reads a programme. Only
             # an explicit Now playing jump should take them back to Music.
             return False
-        if kind == "live":
-            elsewhere = getattr(self, "_playing_elsewhere", None)
-            if callable(elsewhere) and elsewhere():
-                return False        # another source's channel: no row of these lists
+        elsewhere = getattr(self, "_playing_elsewhere", None)
+        if callable(elsewhere) and elsewhere():
+            return False            # another source's title: no row of these lists
         if str(getattr(self, "_pending_jump_key", None)) == key:
             return True             # on its way there already (the guide)
         if self._pane_shows(kind, key, lp):
@@ -399,6 +399,10 @@ class _PaneFollowMixin:
         # page: an episode started among the downloads is found among them.
         if not now.on_tv and getattr(self, "_dl_reveal_playing", lambda _a: False)(
                 group == "local"):
+            return
+        if not now.on_tv and switched_away(self):
+            self._clear_pending_jump()      # its number here is another title's
+            self._np_say(now)
             return
         # A playing episode is on its series' page, marked there. Before the
         # list is looked through: an episode's id can be a series' id too.

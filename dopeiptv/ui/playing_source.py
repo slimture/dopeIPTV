@@ -79,6 +79,17 @@ def source_for(win: Any, item: Any) -> str | None:
     return origin.pid if origin is not None else None
 
 
+def switched_away(win: Any, row: Any = None) -> bool:
+    """Whether what plays here came from another source than *row*'s (the one
+    in use's, when the row names none): the same number there is another
+    title, neither marked as playing nor gone to."""
+    src, key = getattr(win, "_playing_src", None), getattr(win, "_playing_key", None)
+    if not src or not src[0] or key is None or str(key).startswith("failover:"):
+        return False            # a channel found in another source: a key of its own
+    own = str((row or {}).get("_xs") or _active_id(win))
+    return bool(own) and own != str(src[0])
+
+
 def no_address(win: Any, item: Any) -> None:
     """Its source cannot be asked any more: said, and nothing opened."""
     win._set_status(tr("sa_no_address", name=str((item or {}).get("name") or (item or {}).get("title") or "")),

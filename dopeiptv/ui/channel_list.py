@@ -25,6 +25,7 @@ from .a11y import keyboard_ring, list_move
 from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
+from .playing_source import switched_away
 from .media_cards import (
     BADGE_STAR, Pictures, badge_disc, bar_room, fav_mark_width, flat, paint_bar, paint_fav_mark,
     shared_pictures, then_text,
@@ -1552,7 +1553,8 @@ class ChannelDelegate(QStyledItemDelegate):
         scope = getattr(getattr(w, "list_model", None), "variant_scope", None)
         src = getattr(w, "_playing_src", None)
         elsewhere = kind == "live" and scope and src and src[0] and src[0] != scope.source
-        return ((not elsewhere and self._is_current(it, kind, w._playing_key, w._playing_group))
+        return ((not elsewhere and self._is_current(it, kind, w._playing_key, w._playing_group)
+                 and not switched_away(w, it))
                 or self._is_current(it, kind,
                                     getattr(w, "_cast_key", None),
                                     getattr(w, "_cast_group", None)))
