@@ -8,13 +8,15 @@ piece at a time, with pauses while the device has enough ahead, so it counts
 as played until ``LINGER_S`` after its last piece, a song read at once as
 long as it is; ``left`` ends it as the device says it stopped. Nothing is
 counted for a request that asks only what a file is (HEAD), and one the
-person plays privately has neither name nor device."""
+person plays privately has neither name nor device - nor one that was private
+at some point while it was played, to the end of its row: private viewing that
+ends does not name it."""
 from __future__ import annotations
 
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import privacy
@@ -42,6 +44,14 @@ class _Row:
     client: str
     reading: int
     until: float
+    private: bool = False
+
+    def look(self) -> None:
+        """Private now: private as long as the row lasts, its title and its
+        device's name not kept."""
+        if not self.private and privacy.private_key(self.what.path):
+            self.private = True
+            self.what, self.device = replace(self.what, title=""), ""
 
 
 class FileWatch:
@@ -78,6 +88,7 @@ class FileWatch:
                     LINGER_S, min(what.lasts, LASTS_MAX)))
                 self._rows.pop(key, None)
                 self._rows[key] = row
+            row.look()
             row.reading += 1
             self._tidy(now)
         if fresh:
@@ -86,6 +97,7 @@ class FileWatch:
 
     def end(self, row: _Row) -> None:
         with self._lock:
+            row.look()
             row.reading -= 1
             row.until = max(row.until, self._clock() + LINGER_S)
 
@@ -103,12 +115,11 @@ class FileWatch:
         (core/restream.py), so that both are said alike."""
         with self._lock:
             self._tidy(self._clock())
-            rows = list(self._rows.values())
-        out: list[dict[str, Any]] = []
-        for r in rows:
-            private = privacy.private_key(r.what.path)
-            out.append({"name": "" if private else r.what.title, "private": private,
-                        "song": r.what.lasts > 0,
-                        "viewers": [{"client": r.client,
-                                     **({} if private else {"device": r.device})}]})
+            out: list[dict[str, Any]] = []
+            for r in self._rows.values():
+                r.look()
+                out.append({"name": r.what.title, "private": r.private,
+                            "song": r.what.lasts > 0,
+                            "viewers": [{"client": r.client,
+                                         **({} if r.private else {"device": r.device})}]})
         return out

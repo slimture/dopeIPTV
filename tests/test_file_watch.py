@@ -74,6 +74,38 @@ def test_what_is_private_here_has_neither_name_nor_device(monkeypatch):
     assert row["private"] and row["name"] == "" and "device" not in row["viewers"][0]
 
 
+def test_what_was_private_once_is_not_named_when_private_viewing_ends(monkeypatch):
+    on = [True]
+    monkeypatch.setattr(privacy, "private_key", lambda key: on[0])
+
+    def said(w):
+        (row,) = w.channels()
+        assert "Secret" not in repr(w._rows) and "Phone" not in repr(w._rows), "not even kept"
+        return row["private"], row["name"], row["viewers"][0].get("device")
+    hidden, film = (True, "", None), fw.Played("/f/a", "Secret")
+    w, now, _told = _watch()
+    w.end(w.begin(PHONE, "192.0.2.1", film))            # private as it began and ended
+    on[0] = False
+    assert said(w) == hidden
+    w.end(w.begin(PHONE, "192.0.2.1", film))            # its next piece
+    assert said(w) == hidden
+    w.end(w.begin(PHONE, "192.0.2.1", fw.Played("/f/b", "Next")))
+    assert _says(w) == [("Next", "Phone")], "a new file is a row of its own"
+    w, now, _told = _watch()
+    row = w.begin(PHONE, "192.0.2.1", film)
+    on[0] = True
+    w.end(row)                                          # private as it ended alone
+    on[0] = False
+    assert said(w) == hidden
+    now[0] += fw.LINGER_S
+    w, now, _told = _watch()
+    w.begin(PHONE, "192.0.2.1", film)
+    on[0] = True
+    assert said(w) == hidden                            # private as it was looked at
+    on[0] = False
+    assert said(w) == hidden
+
+
 def test_devices_without_end_are_not_kept():
     w, _now, _told = _watch()
     for i in range(fw.DEVICES_MAX + 50):
