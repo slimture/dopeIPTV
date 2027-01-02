@@ -140,6 +140,27 @@ def test_where_playback_stopped_is_cleared_by_time(settings):
     assert json.loads(settings.value("resume_positions_a")) == {}
 
 
+def test_a_files_place_that_was_cleared_stays_cleared(settings):
+    """That it went is kept, for a device that was away and brings an older
+    place (services/server_library.report_left) - and is no position."""
+    now = int(time.time())
+    settings.setValue("resume_positions_a", json.dumps({
+        "local:/films/New.mkv": {"pos": 600, "dur": 5400, "ts": now - 600},
+        "local:/films/Old.mkv": {"pos": 600, "dur": 5400, "ts": now - 3 * 86400},
+        "vod:1": {"pos": 600, "dur": 5400, "ts": now - 600}}))
+    ResumeStore(settings, "a").clear("local", "/films/Gone.mkv")        # had none: no mark
+    assert privacy.clear_resume(settings, privacy.cutoff(3600)) == 2
+    r = ResumeStore(settings, "a")
+    assert r.ended_at("local", "/films/New.mkv") >= now
+    assert r.ended_at("local", "/films/Old.mkv") == 0
+    assert [p[0] for p in r.positions("local")] == ["/films/Old.mkv"]
+    assert privacy.clear_resume(settings, None) == 1, "what says it went is not counted"
+    assert privacy.clear_resume(settings, None) == 0
+    r = ResumeStore(settings, "a")
+    assert r.ended_at("local", "/films/New.mkv") and r.ended_at("local", "/films/Old.mkv")
+    assert "films" not in settings.value("resume_positions_a")
+
+
 def test_private_viewing_keeps_nothing(settings):
     h = HistoryStore(settings, "history_a")
     r = ResumeStore(settings, "a")

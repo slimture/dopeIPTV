@@ -199,7 +199,7 @@ def test_a_local_file_resumes_where_it_stopped(tmp_path):
 
 
 def test_when_a_file_was_finished_is_kept_for_the_newest_alone_and_lists_nothing():
-    from dopeiptv.services import resume as mod
+    from dopeiptv.core import privacy as mod
     r = ResumeStore(FakeSettings(), "p")
     for i in range(mod.ENDED_MAX + 20):
         r.record("local", f"/m/{i}.mkv", pos=5300.0, dur=5400.0, at=1000 + i)

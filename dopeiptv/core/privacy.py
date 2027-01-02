@@ -15,9 +15,12 @@ playback stopped. The time counted for the viewing statistics
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import threading
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -290,6 +293,7 @@ def clear_history(history: Any, since: float | None,
     for None), of *kinds* only when given. Returns how many went. An entry
     with no time it was played goes only when everything is cleared."""
     keep, gone = [], 0
+    history._current()
     for e in history.items():
         kind_hit = kinds is None or e.get("_kind") in kinds
         at = _when(e)
@@ -313,10 +317,47 @@ def resume_keys(settings: Any) -> list[str]:
     return [k for k in keys if str(k).startswith("resume_positions")]
 
 
+# When a file's point went - finished, started over, taken off the list,
+# cleared -, so an older place a device kept offline does not come back
+# (services/server_library.report_left). Under a hash: a file taken off the
+# list is not named here. The newest alone.
+ENDED = "ended:"
+ENDED_MAX = 300
+
+
+def ended_key(rkey: str) -> str:
+    """The mark for the point *rkey* ("local:" and the file's path)."""
+    group, _sep, path = rkey.partition(":")
+    path = os.path.normcase(os.path.normpath(path))
+    return ENDED + hashlib.sha256(f"{group}:{path}".encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _stamp(entry: Any) -> float:
+    try:
+        return float((entry or {}).get("ts") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
+
+
+def mark_ended(data: dict, rkeys: Iterable[str], at: int) -> None:
+    """The files' points *rkeys* gone from *data* since *at*."""
+    for rkey in rkeys:
+        mark = ended_key(rkey)
+        data[mark] = {"ts": max(at, int(_stamp(data.get(mark))))}
+    ended = sorted((k for k in data if str(k).startswith(ENDED)),
+                   key=lambda k: _stamp(data[k]), reverse=True)
+    for k in ended[ENDED_MAX:]:
+        del data[k]
+
+
 def clear_resume(settings: Any, since: float | None) -> int:
     """Forget where playback stopped, for every source, since *since* (all
-    for None). Returns how many positions went."""
+    for None). Returns how many positions went. That a file's went is kept
+    (mark_ended): a device that was away would bring its place back."""
     gone = 0
+    sync = getattr(settings, "sync", None)
+    if callable(sync):
+        sync()                      # a server of its own process writes here too
     for key in resume_keys(settings):
         try:
             data = json.loads(settings.value(key, "") or "{}")
@@ -325,9 +366,12 @@ def clear_resume(settings: Any, since: float | None) -> int:
         if not isinstance(data, dict):
             continue
         keep = {k: v for k, v in data.items()
-                if isinstance(v, dict) and since is not None and float(v.get("ts") or 0) < since}
+                if isinstance(v, dict) and (str(k).startswith(ENDED) or (
+                    since is not None and _stamp(v) < since))}
         gone += len(data) - len(keep)
         if len(keep) != len(data):
+            mark_ended(keep, [k for k in data if k not in keep and str(k).startswith("local:")],
+                       int(time.time()))
             settings.setValue(key, json.dumps(keep))
     return gone
 

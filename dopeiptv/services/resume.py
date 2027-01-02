@@ -9,7 +9,6 @@ decides what to persist and what offset a title should resume from.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import ntpath
 import os
@@ -28,18 +27,6 @@ _SONGS = tuple(ext for ext in AUDIO_EXTS if ext != ".m4b")
 
 def is_song(group: str | None, key: object) -> bool:
     return group == "local" and isinstance(key, str) and key.lower().endswith(_SONGS)
-
-
-# When a file's point went - finished, started over, taken off the list -, so an
-# older place a device kept offline does not come back (server_library.report_left).
-# Under a hash: a file taken off the list is not named here. The newest alone.
-_ENDED = "ended:"
-ENDED_MAX = 300
-
-
-def _ended_key(group: str, key: Any) -> str:
-    path = os.path.normcase(os.path.normpath(str(key)))
-    return _ENDED + hashlib.sha256(f"{group}:{path}".encode("utf-8", "replace")).hexdigest()[:24]
 
 
 #: Windows: a path is one file however its letters and slashes are written.
@@ -217,7 +204,7 @@ class ResumeStore:
             self._take(group, key)
             self._put(rkey, entry)
             if group == "local":
-                self._data.pop(_ended_key(group, key), None)
+                self._data.pop(privacy.ended_key(rkey), None)
         else:
             self._take(group, key)
             self._end(group, key, at)
@@ -225,14 +212,9 @@ class ResumeStore:
 
     def _end(self, group: str, key: Any, at: int | None = None) -> None:
         """A file's point is gone since *at*, now unless said."""
-        if group != "local":
-            return
-        when = int(time.time()) if at is None else at
-        self._data[_ended_key(group, key)] = {"ts": max(when, self.ended_at(group, key))}
-        ended = sorted((k for k in self._data if str(k).startswith(_ENDED)),
-                       key=self._ts, reverse=True)
-        for k in ended[ENDED_MAX:]:
-            del self._data[k]
+        if group == "local":
+            privacy.mark_ended(self._data, [f"{group}:{key}"],
+                               int(time.time()) if at is None else at)
 
     def _ts(self, rkey: str) -> int:
         try:
@@ -243,7 +225,7 @@ class ResumeStore:
     def ended_at(self, group: str, key: Any) -> int:
         """When a file's point went (Unix time), 0 when that is not known:
         a place left before then is not taken."""
-        return self._ts(_ended_key(group, key))
+        return self._ts(privacy.ended_key(f"{group}:{key}"))
 
     def continue_watching(self) -> list[dict]:
         """Partly-watched movies and episodes as list rows, newest first. Each
