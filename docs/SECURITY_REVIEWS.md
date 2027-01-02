@@ -2939,3 +2939,13 @@ released. No new secret or dependency.
 | "May download" | Could be taken for a protection | info | It is a rule the apps follow: a device that may watch a file can read it whole. The design says so, and that no text may claim more |
 
 No new host, secret or dependency.
+
+## January 2027 - the player goes down to a lighter quality sooner (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| One connection | A piece given up half way, and the lighter one fetched, could have meant two at once | medium | The first connection is closed before the other is asked for; measured on a slow network with and without the rewind buffer, never two open |
+| Numbers from a list | The place to go on from is now counted from the age of the old list and its piece length | low | The length is held to 1-60 seconds and a piece's to an hour; a list that has lost the piece gives its oldest one |
+| A server that sends slowly on purpose | It can make the picture go down in quality | info | So can any server by being slow; nothing but the quality changes, and it goes up again when the network allows |
+
+No new host, secret or dependency.
