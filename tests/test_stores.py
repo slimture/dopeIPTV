@@ -27,6 +27,17 @@ def test_favorite_store_add_remove():
     assert not any(x.get("stream_id") == "100" for x in items)
 
 
+def test_a_switch_kept_as_words_in_the_demo_s_settings_reads_as_the_switch():
+    """As QSettings and the picture window's own settings read one."""
+    from dopeiptv.core.stores import PassingSettings
+    from dopeiptv.core.window_handoff import Snapshot
+    for kept, on in (("false", False), ("true", True), ("0", False), ("1", True), (False, False), (True, True)):
+        s, other = PassingSettings(), Snapshot({"k": kept})
+        s.setValue("k", kept)
+        assert s.value("k", type=bool) is on is other.value("k", type=bool), kept
+    assert PassingSettings().value("k", True, type=bool) is True
+
+
 def test_favorite_store_groups():
     s = _mock_settings()
     fav = FavoriteStore(s)

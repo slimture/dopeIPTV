@@ -34,6 +34,8 @@ class PassingSettings:
 
     def value(self, key: str, default: Any = None, type: Any = None) -> Any:  # noqa: A002 - QSettings' name
         got = self._values.get(key, default)
+        if type is bool and isinstance(got, str):
+            return got.strip().lower() in ("true", "1", "yes", "on")
         if type is not None and got is not None:
             try:
                 return type(got)
