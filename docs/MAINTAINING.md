@@ -279,14 +279,17 @@ Platform notes that are easy to forget:
 
 ## Cutting a release
 
-1. On `testing`, set the new version in **all five places** -
+1. On `testing`, set the new version in **all six places** -
    `tests/test_version.py` fails the build if they drift:
    - `dopeiptv/__init__.py` (`__version__`)
    - `pyproject.toml` (`version`)
    - `packaging/io.github.slimture.dopeIPTV.metainfo.xml` - a new
      `<release version="x.y.z" date="YYYY-MM-DD">` at the top (software
      catalogs read the version there)
-   - `CHANGELOG.md` - a `## [x.y.z]` section (developer detail)
+   - `packaging/arch/PKGBUILD` (`pkgver`)
+   - `CHANGELOG.md` - a `## [x.y.z]` section (developer detail). Something the
+     app needs, or no longer needs, to run or build also under **For
+     packagers**, and in `docs/PACKAGING.md`
    - `RELEASE_NOTES.md` - the new version's notes under `## dopeIPTV x.y.z`,
      replacing the last version's (for users; it becomes the GitHub release
      text and the website's "What's new"). One version only: every version

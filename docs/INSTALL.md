@@ -193,7 +193,8 @@ hand costs nothing either.
 Playing, recording, downloading and casting are all done by dopeIPTV's own
 player, **dopeplayer**. It is written in Rust with nothing but Rust's standard
 library, and its source is in [`player/`](../player). No other player or converter
-is needed or used.
+is needed or used. Names of the packages per distribution, for whoever makes
+one: [PACKAGING.md](PACKAGING.md).
 
 | Component | Provides | Required |
 |---|---|---|

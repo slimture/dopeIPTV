@@ -45,7 +45,7 @@ cd dopeIPTV
 ./install.sh
 ```
 
-[More about installing](docs/INSTALL.md)
+[More about installing](docs/INSTALL.md) · [Making a package for a distribution](docs/PACKAGING.md)
 
 </div>
 

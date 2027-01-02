@@ -14,6 +14,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a network that turns slow, a channel, film or series with several picture qualities
   changes to a lower one sooner, so that the picture stands still less.
 
+### For packagers
+
+- [`docs/PACKAGING.md`](docs/PACKAGING.md) says what a distribution's package needs to
+  run and to build, with the names in Arch, Debian and Fedora, and
+  `packaging/arch/PKGBUILD` is a recipe to copy. Since 2.1.0 `mpv`, `python-mpv`,
+  `ffmpeg`, `vlc` and `pychromecast` are not used; `cryptography` and Qt's SVG plugin are.
+
 ## [2.1.1]
 
 ### Added
