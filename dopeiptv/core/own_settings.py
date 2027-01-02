@@ -173,15 +173,25 @@ def _crop(text: str) -> str:
     return ",".join(str(int(p)) for p in parts)
 
 
+#: An output as ALSA's own list names one: a name, its card and device by
+#: number or by key, or a Bluetooth address. What is not here is refused, not
+#: looked through for what is known to be bad.
+_ALSA_OUTPUT = re.compile(
+    r"(?!(?:file|tee) *(?::|$))[a-z0-9_-][a-z0-9_ -]*"
+    r"(?::ARG(?:,ARG){0,7})?".replace(
+        "ARG", r"(?:[a-z0-9_-]+|(?:CARD|DEV|SUBDEV|PROFILE|AES[0-3])=[a-z0-9_-]+"
+               r"|DEV=[0-9a-f]{2}(?::[0-9a-f]{2}){5})"), re.IGNORECASE)
+
+
 def _only_an_output(name: str) -> bool:
     """Whether ALSA reads *name* as the name of an output and nothing more.
-    ``file:'|sh ...'`` starts a program, ``file:`` and ``tee:`` write a file,
-    and a quote ends the sound server's DEVICE='...' (player/src/audio/
-    alsa.rs), where another computer's server could follow - and a script
-    from somebody else may set this."""
-    plugin, _, rest = name.partition(":")
-    return not re.search(r"""["'\\|{}/<>]""", name) and (
-        plugin == "pulse" or (plugin.strip().lower() not in ("file", "tee") and ":" not in rest))
+    ``file:'|sh ...'`` starts a program, ``file:``, ``tee:`` and
+    ``pcm.file:`` write a file, ``SERVER=`` sends the sound to another
+    computer, and a quote ends the sound server's DEVICE='...' (player/src/
+    audio/alsa.rs) - and a script from somebody else may set this."""
+    if name.startswith("pulse:"):
+        return not re.search(r"""["'\\]""", name)
+    return not name or _ALSA_OUTPUT.fullmatch(name) is not None
 
 
 def _output(text: str) -> str:

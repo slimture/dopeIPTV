@@ -273,7 +273,8 @@ def test_a_hand_on_the_control_wins_where_it_is_put_to_the_apps_own_value(ours):
 
 @pytest.mark.parametrize("name", [
     "file:'|touch /tmp/x',raw", "alsa/file:'|touch /tmp/x',raw", "file:out.raw,raw", "FILE:out.raw", "tee:default,out.raw,raw",
-    "plug:'file:out.raw'", "plug:file:out.raw", 'plug:"tee:default,x"', "hw:0|x", "{type file}", "/tmp/x", "oss:/dev/dsp",
+    "plug:'file:out.raw'", "plug:file:out.raw", "pcm.file:x,raw", "pcm.tee:null,x,raw",
+    "file :x,raw", "default:SERVER=192.0.2.1", "plug:SLAVE=tee", 'plug:"tee:default,x"', "hw:0|x", "{type file}", "/tmp/x", "oss:/dev/dsp",
     "pulse:x',SERVER='tcp:example.org", "pulse:x\\",
 ])
 def test_a_sound_output_is_a_name_and_starts_nothing(monkeypatch, name):
