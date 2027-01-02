@@ -934,6 +934,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # the stream down as a "Stream error" toast.
         self._stopping = False
         self._play_args: tuple | None = None
+        self._play_armed: dict = {}
+        self._play_clock = False
         self._video_swapped = False
         self._wire_video(self.video)
         self._ov_surface = self.video   # overlays anchor here (see __init__)
@@ -1850,6 +1852,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._mirror is not None:
             self.popout_requested.emit()     # back to docked first
         again = self._play_args if self.current_url is not None else None
+        got_to = self._film_got_to() if again is not None else None
         self._speed_key = None          # a core of its own: normal speed again
         self._effects_new_core()        # ... and the sound's own put on it again
         self.video = swap_for_fallback(old, self._wire_video)
@@ -1865,15 +1868,33 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         log.warning("video: the window's thread draws the picture from now on (%s)", reason)
         if again is not None:
             url, title, start, kw = again
-            web_file = self._web_file
+            web_file, armed, clock = self._web_file, self._play_armed, self._play_clock
+            if got_to is not None:
+                start = got_to
 
             def again_here() -> None:
                 if self.current_url != url or self._play_args is not again or self._stopping:
                     return
                 # A web page's sound and headers go with it again (one-shot).
                 self._web_armed = web_file
-                self.play(url, title, start, **kw)
+                # ... and so do its channel, tracks, subtitles and volume.
+                for name, value in armed.items():
+                    setattr(self, name, value)
+                self.play(url, title, start, clock_start=clock, **kw)
             QTimer.singleShot(0, again_here)
+
+    def _film_got_to(self) -> float | None:
+        """Where a title with an end is, to go on from there on another core;
+        None for a channel - never opened at a place -, for one that has not
+        begun or is over, and for what has a beginning of its own."""
+        kw = self._play_args[3]
+        if (kw.get("local_buffer") or kw.get("web_live") or str(kw.get("buffer_key")).startswith("live:")
+                or self._loop_this or self._eof_seen or getattr(self, "_joined_movie", False)
+                or not getattr(self, "_frame_told", False)
+                or self.playback_duration() <= 1):
+            return None
+        at = self.playback_position()
+        return at if at > 1 else None
 
     def _lock_video_box(self) -> None:
         # The video surface always fills whatever the *player* is given;
@@ -2228,6 +2249,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                                "own_buffer": own_buffer,
                                                "outside": outside,
                                                "web_live": web_live})
+        # ... and what was armed for it, each let go below as it is used.
+        self._play_armed = {
+            "_chan_armed": self._chan_armed, "_ld_armed": self._ld_armed,
+            "_loop_armed": self._loop_this, "_ytdl_armed": bool(self._ytdl_retry),
+            "_pref_aid": self._pref_aid, "_pref_sid": self._pref_sid,
+            "_pref_sub_files": list(self._pref_sub_files),
+            "_vol_armed": self._vol_armed, "_vol_kind_armed": self._vol_kind_armed}
+        self._play_clock = clock_start
         # The song of one's own music the player moved on to by itself (the queue's
         # next, media/gapless.py) plays already: nothing is loaded again.
         # Anything else lets a next song go - the load below replaces it.

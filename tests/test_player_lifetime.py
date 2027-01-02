@@ -567,3 +567,76 @@ def test_what_may_come_back_is_told_in_every_language():
                 assert not d.may_come_back(no), (lang, no)
     finally:
         i18n.set_language("en")
+
+
+@pytest.fixture
+def swapped(monkeypatch):
+    """A real player whose picture's thread fails mid-title: gives the
+    player and a function that makes it fail, with the core that follows."""
+    from tests.test_own_sound import _falls_back, _Told
+    app = QApplication.instance() or QApplication([])
+    p = EmbeddedPlayer()
+    p.app = app
+
+    def core():
+        if p.video.mpv is None:
+            p.video.mpv = _Told()
+    monkeypatch.setattr(p, "_core_start", core)
+    yield p, lambda: _falls_back(p, monkeypatch)
+    p.video.mpv = None
+    p.shutdown()
+
+
+def _begun(p, at, whole):
+    p._frame_told = True
+    object.__setattr__(p.video.mpv, "playback_time", at)
+    object.__setattr__(p.video.mpv, "duration", whole)
+
+
+def test_a_film_goes_on_where_it_was_with_all_it_had_on_the_other_surface(swapped, tmp_path):
+    p, fail = swapped
+    sub = tmp_path / "film.srt"
+    sub.write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n")
+    p.set_track_prefs(2, 3)
+    p.set_sub_files([str(sub)])
+    p.set_sound_kind("music")
+    p.set_station("radio:1")
+    assert p.play("http://192.0.2.1/1.mp4", "One", 600.0, buffer_key="movie:1")
+    _begun(p, 754.5, 5400.0)
+    fail()
+    told = p.video.mpv.told
+    assert ("start", "754.5") in told and ("aid", 2) in told and ("sid", 3) in told
+    assert ("change-list", "sub-files", "append", str(sub)) in told
+    assert p._vol_kind == "music" and p._play_armed["_vol_armed"] == "radio:1"
+    # One use: the next title has none of it.
+    told.clear()
+    assert p.play("http://192.0.2.1/2.mp4", "Two", buffer_key="movie:2")
+    assert ("aid", 2) not in told and ("sid", 3) not in told and p._vol_kind == "tv"
+    assert ("start", "none") in told
+
+
+def test_a_film_that_had_not_begun_starts_where_it_was_asked_to(swapped):
+    p, fail = swapped
+    assert p.play("http://192.0.2.1/1.mp4", "One", 600.0, buffer_key="movie:1")
+    fail()
+    assert ("start", "600.0") in p.video.mpv.told
+
+
+def test_a_channel_is_the_same_channel_on_the_other_surface_and_has_no_place(swapped):
+    p, fail = swapped
+    p.set_channel("pl1:7")
+    assert p.play("http://192.0.2.1/1.ts", "One", local_buffer=True, own_buffer=False,
+                  buffer_key="live:7")
+    _begun(p, 300.0, 3600.0)            # a server's list may look as long as a film
+    fail()
+    told = p.video.mpv.told
+    assert p._chan_key == "pl1:7" and ("start", "none") in told
+
+
+def test_a_film_on_a_loop_loops_on_the_other_surface(swapped):
+    p, fail = swapped
+    p.loop_next()
+    assert p.play("http://192.0.2.1/1.mp4", "One")
+    _begun(p, 30.0, 60.0)
+    fail()
+    assert p._loop_this and ("start", "none") in p.video.mpv.told
