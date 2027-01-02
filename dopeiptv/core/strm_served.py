@@ -220,20 +220,6 @@ def _write(path: str, exports: dict[str, Titles], folders: dict[str, str] | None
         raise
 
 
-def keep_titles(path: str, export_id: str, titles: Titles, kept: set[str] | None = None) -> None:
-    """Export *export_id* wrote exactly *titles* now (its other exports'
-    left as they are; with *kept*, an export whose key is no longer kept let
-    go)."""
-    if not path:
-        return
-    with _LOCK:
-        exports, folders = _read(path)
-        if kept is not None:
-            exports = {k: v for k, v in exports.items() if k in kept}
-        exports[export_id] = {pid: set(t) for pid, t in titles.items() if t}
-        _write(path, exports, folders)
-
-
 def _of_folder(exports: dict[str, Titles], folders: dict[str, str], folder: str,
                held_id: str | None) -> list[str]:
     """The exports in the record that wrote into *folder*: by the folder

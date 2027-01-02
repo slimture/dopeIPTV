@@ -139,9 +139,8 @@ def test_a_recording_keeps_its_channel_and_start(tmp_path):
     row = rm.files(None)[0]
     assert row["name"] == "My title" and row["_channel"] == "SVT1"
     assert row["_start"] == 1763409600
-    rm.drop_info(str(vid))
-    assert not (tmp_path / (vid.name + ".info.json")).exists()
-    assert rm.files(None)[0]["_channel"] == ""
+    rm.delete_recording(str(vid))
+    assert not (tmp_path / (vid.name + ".info.json")).exists() and not rm.files(None)
 
 
 def test_the_page_on_a_narrow_pane(app):

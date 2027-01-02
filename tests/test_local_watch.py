@@ -134,7 +134,22 @@ def test_the_light_re_walk_is_spaced_by_what_it_costs():
 
 # -- what changed --------------------------------------------------------------------------
 
-def test_what_changed_between_two_listings():
+def _shown(rows, up):
+    """*rows* in the list the window shows (its model), changed by *up* as
+    the window puts it in (ui/mw_local_watch)."""
+    from dopeiptv.ui.channel_list import ChannelListModel
+    model = ChannelListModel()
+    model.set_items(rows, "rec")
+    resets = []
+    model.modelReset.connect(lambda: resets.append(1))
+    model.remove_rows(up.removed)
+    for at, key in up.inserted:
+        model.insert_items(at, [{"k": key}])
+    assert model.items() is rows and not resets, "changed in place, never laid out anew"
+    return rows
+
+
+def test_what_changed_between_two_listings(app):
     assert lw.diff(["a", "b"], ["a", "b"]) is None
     up = lw.diff(["a", "b", "c", "d"], ["a", "b2", "c", "e", "f"])
     assert up is not None and not up.reset
@@ -142,8 +157,8 @@ def test_what_changed_between_two_listings():
     # Applied to the list shown: the new listing, every row kept as it was.
     rows = [{"k": k} for k in "abcd"]
     kept = {id(r) for r in rows if r["k"] in "ac"}
-    out = lw.apply(rows, up, lambda k: {"k": k})
-    assert [r["k"] for r in out] == ["a", "b2", "c", "e", "f"] and out is rows
+    out = _shown(rows, up)
+    assert [r["k"] for r in out] == ["a", "b2", "c", "e", "f"]
     assert {id(r) for r in out if r["k"] in "ac"} == kept
     # Everything gone, or into an empty list.
     assert lw.diff(["a"], []) == lw.Update(removed=(0,))
@@ -151,15 +166,14 @@ def test_what_changed_between_two_listings():
     # The rows kept in another order: laid out anew.
     assert lw.diff(["a", "b", "c"], ["c", "a", "b"]).reset
     assert lw.diff(["a", "a"], ["a"]).reset            # a key twice: never guessed
-    assert lw.runs([5, 1, 2, 3, 7, 8]) == [(1, 3), (5, 5), (7, 8)]
 
 
-def test_a_rename_is_one_out_and_one_in_where_it_sorts():
+def test_a_rename_is_one_out_and_one_in_where_it_sorts(app):
     old = ["/f/Alpha", "/f/Beta", "/f/clip1.mkv", "/f/clip2.mkv"]
     new = ["/f/Alpha", "/f/Beta", "/f/clip2.mkv", "/f/zzz.mkv"]
     up = lw.diff(old, new)
     assert up.removed == (2,) and up.inserted == ((3, "/f/zzz.mkv"),)
-    assert lw.apply(list(old), up, str) == new
+    assert [r["k"] for r in _shown([{"k": k} for k in old], up)] == new
 
 
 # -- the watcher, on a thread of its own ------------------------------------------------------

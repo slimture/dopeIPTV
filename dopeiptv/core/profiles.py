@@ -642,16 +642,6 @@ class ProfileStore:
             log.info("profiles: a PIN kept the old way is kept the new way now")
         return True
 
-    def grown_up_match(self, pin: str) -> Profile | None:
-        """The profile that is not a kids' one whose PIN *pin* is, or None."""
-        return next((p for p in self.items
-                     if not p.kids and p.has_pin and self.verify(p.id, pin)), None)
-
-    def grown_up_pin(self, pin: str) -> bool:
-        """Whether *pin* is the PIN of a profile that is not a kids' one
-        (what opens Settings from a kids profile)."""
-        return self.grown_up_match(pin) is not None
-
     def grown_up_pins(self) -> bool:
         return any(not p.kids and p.has_pin for p in self.items)
 

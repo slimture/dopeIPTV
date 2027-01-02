@@ -101,9 +101,6 @@ WHO = (WINDOW, SERVER)
 #: What take() found: the claim is ours now, another holds it, or the job
 #: was finished (by anyone).
 TAKEN, OTHER, ENDED = "taken", "other", "ended"
-#: The fields a claim carries about its job (no address: no login).
-INFO_FIELDS = ("title", "channel", "stream_icon", "start", "stop", "source", "stream_key",
-               "path", "error", "own", "private", "since", "folder", "rule")
 #: Windows: the byte locked, far past any claim's end.
 _WIN_LOCK_AT = 1 << 30
 #: How long a lock is tried for before it counts as another's (the other
@@ -729,10 +726,6 @@ class Claims:
             _write(fd, self._content(self._power_ask, HELD, {}))
         finally:
             os.close(fd)
-
-    def power_off_waits(self) -> bool:
-        """Whether an ask is still there, not looked at."""
-        return os.path.lexists(self._path(POWER_OFF))
 
     def power_off_answer(self) -> str:
         """(the window) What the server said of the ask made here:

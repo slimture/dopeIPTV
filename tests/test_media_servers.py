@@ -830,16 +830,18 @@ def test_a_media_server_at_home_is_reached_without_the_proxy():
 
 
 def test_tokens_stay_out_of_logs_and_go_where_passwords_go():
-    from dopeiptv.core import nerd_check, sync
-    from dopeiptv.core.stores import PlaylistStore
+    from dopeiptv.core import backup, nerd_check, sync
+    from dopeiptv.core.stores import PassingSettings, PlaylistStore
     c = make_client({"kind": "jellyfin", "server": "http://10.0.0.5:8096", "token": "tok-abcdef123",
                      "options": {"user_id": UID}})
     assert "tok-abcdef123" not in redact(c.stream_url("a" * 32))
     assert "tok-abcdef123" in nerd_check.source_secrets({"token": "tok-abcdef123"})
-    store = PlaylistStore(_Settings())
+    settings = PassingSettings()
+    store = PlaylistStore(settings)
     store.add({"name": "Den", "kind": "plex", "server": "http://10.0.0.6:32400", "username": "anna",
                "password": "", "token": "plex-tok-9", "options": {"server_id": "m1"}})
-    exported = store.export_data()
+    kept = backup.parse(backup.collect({"main": settings}, "test"))
+    exported = json.loads(kept.stores["main"]["playlists"])
     assert exported[0]["token"] == "plex-tok-9" and exported[0]["kind"] == "plex"
     other = PlaylistStore(_Settings())
     assert other.import_data(exported) == 1

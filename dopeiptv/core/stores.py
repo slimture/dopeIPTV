@@ -1204,25 +1204,6 @@ class PlaylistStore:
             self.active_id = pid
             self._save()
 
-    #: What an export file holds per playlist, and an import reads back.
-    EXPORT_FIELDS = ("name", "kind", "server", "username", "password",
-                     "epg_url", "refresh", "mac")
-
-    def export_data(self) -> list[dict]:
-        """The playlists for an export file. The kind goes along: without
-        it an M3U playlist came back as an Xtream one - or not at all."""
-        out = []
-        for p in self.items:
-            row = {k: p.get(k, "") for k in self.EXPORT_FIELDS}
-            row["kind"] = p.get("kind") or "xtream"
-            row["refresh"] = p.get("refresh") or "never"
-            if p.get("token"):
-                # A media server's sign-in, as a password goes along.
-                row["token"] = p["token"]
-            if p.get("options"):
-                row["options"] = dict(p["options"])
-            out.append(row)
-        return out
 
     def import_data(self, data: Any) -> int:
         """Add the playlists of an export file; returns how many were new.

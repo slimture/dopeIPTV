@@ -370,12 +370,6 @@ def read_state(root: str) -> dict[str, Kept]:
     return out
 
 
-def read_manifest(root: str) -> dict[str, dict[str, set[Parts]]]:
-    """Per source id the files and folders the folder's manifest names
-    ({"files": {parts}, "dirs": {parts}}) - ``read_state`` in short."""
-    return {pid: {"files": k.files(), "dirs": set(k.dirs)} for pid, k in read_state(root).items()}
-
-
 def _write_manifest(root: str, state: dict[str, Kept],
                     export: tuple[str, str] | None = None) -> None:
     sources: dict[str, Any] = {}

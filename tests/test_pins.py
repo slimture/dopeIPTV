@@ -98,11 +98,10 @@ def test_a_profile_s_old_pin_works_and_is_kept_the_new_way_after(tmp_path, quick
     assert kept["pin_hash"].startswith("pbkdf2-sha256$") and kept["pin_salt"] != "0a1b"
     again = ProfileStore(s)                                  # the next start
     assert again.verify(MAIN_ID, "2468") and not again.verify(MAIN_ID, "1357")
-    assert again.grown_up_pin("2468") and again.grown_up_match("2468").id == MAIN_ID
     # A PIN set now is the new way from the start.
     again.set_pin("kid", "1111")
     assert again.get("kid").pin_hash.startswith("pbkdf2-sha256$")
-    assert again.grown_up_match("1111") is None             # a kids profile's opens no Settings
+    assert again.verify("kid", "1111") and not again.verify(MAIN_ID, "1111")
 
 
 def test_the_parental_pin_s_old_value_works_and_is_kept_the_new_way_after(tmp_path, quick):
@@ -331,7 +330,8 @@ def test_the_parental_pin_s_own_question_slows_down_too(tmp_path, monkeypatch, q
 
 def test_settings_from_a_kids_profile_counts_every_grown_up_s_pin(tmp_path, monkeypatch, quick):
     w, store, kid, clock, said, asked = _window(
-        tmp_path, monkeypatch, ["0000", "0001", "0002", "2468"])
+        tmp_path, monkeypatch, ["0000", "0001", "1111", "2468"])    # the third: the kid's own
+    assert store.verify(kid.id, "1111")
     store.update(kid.id, kids=True)
     store.reload()
     w._profile_kids = lambda: True

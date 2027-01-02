@@ -509,22 +509,19 @@ def test_playlists_can_be_reordered():
     assert [p["id"] for p in PlaylistStore(s).playlists()] == ["c", "a", "b"]
 
 
-def test_an_export_brings_m3u_playlists_back():
+def test_an_older_release_s_export_brings_m3u_playlists_back():
     """The kind was not exported and the import wanted a user name and a
     password - so every M3U playlist was silently lost on the way."""
     from dopeiptv.core.stores import PlaylistStore
-    src = PlaylistStore(_mock_settings())
-    src.add({"name": "Xt", "kind": "xtream", "server": "http://x.tv",
+    data = [{"name": "Xt", "kind": "xtream", "server": "http://x.tv",
              "username": "u", "password": "p", "epg_url": "",
-             "refresh": "24h"})
-    src.add({"name": "Free", "kind": "m3u",
+             "refresh": "24h"},
+            {"name": "Free", "kind": "m3u",
              "server": "https://iptv-org.github.io/iptv/index.m3u",
              "username": "", "password": "", "epg_url": "",
-             "refresh": "never"})
-    src.add({"name": "Old", "server": "http://old.tv", "username": "a",
-             "password": "b"})                    # stored before kinds
-    data = src.export_data()
-    assert [p["kind"] for p in data] == ["xtream", "m3u", "xtream"]
+             "refresh": "never"},
+            {"name": "Old", "server": "http://old.tv", "username": "a",
+             "password": "b"}]                    # written before kinds
 
     dst = PlaylistStore(_mock_settings())
     assert dst.import_data(data) == 3

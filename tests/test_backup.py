@@ -457,9 +457,10 @@ def test_what_is_counted_is_what_a_restore_takes():
 
 def test_an_old_playlists_export_still_reads(tmp_path):
     path = tmp_path / "playlists.json"
-    old = _ini(tmp_path / "old.ini")
-    old.setValue("playlists", json.dumps(SOURCES))
-    path.write_text(json.dumps(PlaylistStore(old).export_data()), encoding="utf-8-sig")
+    # As 1.4's Export wrote it: these fields for every source, "" for none.
+    fields = ("name", "kind", "server", "username", "password", "epg_url", "refresh", "mac")
+    path.write_text(json.dumps([{k: p.get(k, "") for k in fields} for p in SOURCES]),
+                    encoding="utf-8-sig")
     b = backup.read(str(path))
     assert b.kind == "playlists" and not b.full
     assert [p["server"] for p in b.sources] == ["http://a.invalid", "http://b.invalid/l.m3u"]

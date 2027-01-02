@@ -1357,16 +1357,6 @@ class Downloads:
         log.info("downloads: %s moved %s", for_log(job.title), how)
         return True
 
-    def move_up(self, job_id: str) -> bool:
-        return self.move(job_id, UP)
-
-    def move_down(self, job_id: str) -> bool:
-        return self.move(job_id, DOWN)
-
-    def move_next(self, job_id: str) -> bool:
-        """Download next: first after the one running."""
-        return self.move(job_id, NEXT)
-
     def hold_now(self, job_id: str, why: str = "connection") -> None:
         """The window needs the connection the running job holds: it stops
         now and waits (its .part kept) - before the next connection opens."""

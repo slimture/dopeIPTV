@@ -289,10 +289,10 @@ def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
     now = [1000.0]
     window = rc.Claims(folder, rc.WINDOW, host="pc", clock=lambda: now[0])
     server = rc.Claims(folder, rc.SERVER, host="pc", clock=lambda: now[0])
-    assert not server.power_off_asked() and not window.power_off_waits()
-    window.ask_power_off()
     path = os.path.join(folder, rc.POWER_OFF)
-    assert window.power_off_waits() and stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert not server.power_off_asked() and not os.path.lexists(path)
+    window.ask_power_off()
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     os.utime(path, (now[0], now[0]))
     answer = os.path.join(folder, rc.POWER_OFF_ANSWER)
 
@@ -302,7 +302,7 @@ def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
     assert server.power_off_asked()
     answered()
     assert window.power_off_answer() == rc.POWER_TAKEN
-    assert not window.power_off_waits() and not server.power_off_asked(), "taken once"
+    assert not os.path.lexists(path) and not server.power_off_asked(), "taken once"
     # One a server that ended never took: nobody's by now, and taken out.
     window.ask_power_off()
     os.utime(path, (now[0] - rc.POWER_OFF_FRESH_S - 1, now[0] - rc.POWER_OFF_FRESH_S - 1))
@@ -344,7 +344,7 @@ def test_the_window_asks_a_server_that_runs_to_power_off_when_done(folder):
     # The window takes its ask back when the server did not.
     window.ask_power_off()
     window.drop_power_off()
-    assert not window.power_off_waits()
+    assert not os.path.lexists(path)
 
 
 def test_a_claim_keeps_the_jobs_folder_by_name_and_its_rule_never_a_path(folder, tmp_path):

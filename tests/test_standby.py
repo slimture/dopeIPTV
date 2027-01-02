@@ -302,8 +302,10 @@ def test_a_server_that_runs_takes_the_power_off_a_closing_window_asks(tmp_path, 
     rec.claims = rec_claims.Claims(str(tmp_path / "c"), rec_claims.SERVER)
     assert headless.power_off_asked(rec) is None
     window.ask_power_off()
+    ask = tmp_path / "c" / rec_claims.POWER_OFF
+    assert ask.exists()
     c = headless.power_off_asked(rec)
-    assert isinstance(c, power_off.Countdown) and not window.power_off_waits()
+    assert isinstance(c, power_off.Countdown) and not ask.exists()
     assert window.power_off_answer() == rec_claims.POWER_TAKEN
     assert headless.power_off_asked(rec) is None, "once"
     # The recordings listed then, and a window back later drops it, as ever.
@@ -314,7 +316,7 @@ def test_a_server_that_runs_takes_the_power_off_a_closing_window_asks(tmp_path, 
     # the window sees it not taken, and stays open.
     monkeypatch.setattr(power_off, "command", lambda *a, **k: [])
     window.ask_power_off()
-    assert headless.power_off_asked(rec) is None and window.power_off_waits()
+    assert headless.power_off_asked(rec) is None and ask.exists()
 
 
 def test_the_server_waits_for_what_was_listed_as_it_started():

@@ -985,16 +985,6 @@ class RecordingManager(QObject):
                 return float(at)
         return 0.0
 
-    def drop_info(self, video_path: str) -> None:
-        """The sidecar of a recording that was deleted, gone with it - and
-        the adverts found in it."""
-        try:
-            os.remove(self.info_path(video_path))
-        except OSError:
-            pass
-        from . import comskip
-        comskip.drop(self.comskip_folder(), video_path)
-
     def info_ahead(self, old_video: str, new_video: str) -> None:
         """Before a recording is renamed or moved: a hidden one's sidecar
         put where it goes first, so that it is never there without saying

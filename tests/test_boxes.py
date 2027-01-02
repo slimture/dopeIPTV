@@ -819,7 +819,7 @@ def test_a_play_address_never_loads_the_box_on_the_windows_thread(fake, monkeypa
         assert not pending
 
 
-def test_options_survive_export_and_import():
+def test_options_survive_an_import():
     from dopeiptv.core.stores import PlaylistStore
 
     class Settings(dict):
@@ -828,10 +828,8 @@ def test_options_survive_export_and_import():
 
         def setValue(self, k, v):
             self[k] = v
-    s = PlaylistStore(Settings())
-    s.items = [{"id": "x", "name": "Box", "kind": "enigma2", "server": "http://10.0.0.2",
-                "username": "", "password": "", "options": {"stream_port": "17999", "radio": False}}]
-    data = s.export_data()
+    data = [{"name": "Box", "kind": "enigma2", "server": "http://10.0.0.2", "refresh": "never",
+             "username": "", "password": "", "options": {"stream_port": "17999", "radio": False}}]
     t = PlaylistStore(Settings())
     t.items = []
     assert t.import_data(data) == 1

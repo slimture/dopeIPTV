@@ -162,10 +162,11 @@ def test_fuzz_recording_claims():
         assert isinstance(c.host, str) and len(c.host) <= 64
         assert isinstance(c.started, str) and len(c.started) <= 64
         for k, v in c.info.items():
-            assert k in rc.INFO_FIELDS, k
+            assert k in ("title", "channel", "stream_icon", "start", "stop", "source", "stream_key",
+                         "path", "error", "own", "private", "standby", "since", "folder", "rule"), k
             if k in ("start", "stop", "since"):
                 assert isinstance(v, float) and 0 <= v < 1e11
-            elif k in ("own", "private"):
+            elif k in ("own", "private", "standby"):
                 assert isinstance(v, bool)
             else:
                 assert isinstance(v, str) and len(v) <= 2048 and all(ch >= " " or ch == "\t" for ch in v)

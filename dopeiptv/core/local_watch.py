@@ -291,23 +291,3 @@ def diff(old: Sequence[str], new: Sequence[str]) -> Update | None:
     return Update(removed, inserted)
 
 
-def runs(rows: Iterable[int]) -> list[tuple[int, int]]:
-    """*rows* as runs of consecutive numbers, (first, last) each, in order."""
-    out: list[tuple[int, int]] = []
-    for r in sorted(set(rows)):
-        if out and r == out[-1][1] + 1:
-            out[-1] = (out[-1][0], r)
-        else:
-            out.append((r, r))
-    return out
-
-
-def apply(items: list, update: Update, row_of: Callable[[str], object]) -> list:
-    """*items* (the list shown) changed by *update* in place - its rows
-    taken out, ``row_of(key)``'s put in - and returned; a reset is not
-    applied here."""
-    for a, b in reversed(runs(update.removed)):
-        del items[a:b + 1]
-    for at, key in update.inserted:
-        items.insert(at, row_of(key))
-    return items

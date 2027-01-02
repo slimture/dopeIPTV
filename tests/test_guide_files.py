@@ -45,7 +45,7 @@ def test_desktop_choice_does_not_travel_or_authorise_another_source(tmp_path):
     assert guide_files.chosen(settings, pl) == path
     snapshot = sync.collect(sync.Context(settings, playlists=store), ["settings", "sources"])
     doc = backup.collect({"main": settings}, "test")
-    for data in (snapshot.values, doc, store.export_data()):
+    for data in (snapshot.values, doc):
         assert "My guide" not in json.dumps(data)
     assert not sync.syncable(guide_files.KEY)
     # Even a modified restore cannot provide its own desktop file grant.

@@ -52,9 +52,9 @@ def _titles(m: dl.Downloads) -> str:
 def test_each_move_and_where_it_takes_a_job(tmp_path):
     m, _s, (a, b, c, d) = _queue(tmp_path)
     assert _titles(m) == "ABCD"
-    assert m.move_down(a.id) and _titles(m) == "BACD"
-    assert m.move_up(d.id) and _titles(m) == "BADC"
-    assert m.move_next(c.id) and _titles(m) == "CBAD"
+    assert m.move(a.id, dl.DOWN) and _titles(m) == "BACD"
+    assert m.move(d.id, dl.UP) and _titles(m) == "BADC"
+    assert m.move(c.id, dl.NEXT) and _titles(m) == "CBAD"
     assert m.move(b.id, dl.DOWN) and _titles(m) == "CABD"
     assert m.move(d.id, dl.NEXT) and _titles(m) == "DCAB"
 
@@ -73,9 +73,9 @@ def test_a_move_that_changes_nothing_does_nothing(tmp_path):
     m, s, (a, _b, _c, d) = _queue(tmp_path)
     m.save()
     kept, version = s[dl.QUEUE_KEY], m.version
-    assert not m.move_up(a.id)                          # the first up
-    assert not m.move_next(a.id)                        # next already
-    assert not m.move_down(d.id)                        # the last down
+    assert not m.move(a.id, dl.UP)                          # the first up
+    assert not m.move(a.id, dl.NEXT)                        # next already
+    assert not m.move(d.id, dl.DOWN)                        # the last down
     assert not m.move("no-such-job", dl.UP)             # not known
     assert not m.move(d.id, "sideways")                 # no such move
     assert m.moves("no-such-job") == frozenset()
@@ -89,11 +89,11 @@ def test_the_running_one_stays_and_next_goes_right_after_it(tmp_path):
     run = m._next()                                     # the worker starts the first
     assert run is not None and run.id == a.id
     assert m.moves(a.id) == frozenset()                 # the one running never moves
-    assert not m.move_down(a.id) and not m.move_next(a.id)
+    assert not m.move(a.id, dl.DOWN) and not m.move(a.id, dl.NEXT)
     assert m.moves(b.id) == {dl.DOWN}                   # next after it already
-    assert not m.move_up(b.id)
-    assert m.move_next(d.id) and _titles(m) == "ADBC"
-    assert m.move_up(c.id) and _titles(m) == "ADCB"
+    assert not m.move(b.id, dl.UP)
+    assert m.move(d.id, dl.NEXT) and _titles(m) == "ADBC"
+    assert m.move(c.id, dl.UP) and _titles(m) == "ADCB"
     cur = m.current()
     assert cur is not None and cur.id == a.id and m.job(a.id).state == dl.RUNNING
     assert not m._halt and not m._halted.is_set()       # never told to stop
@@ -107,15 +107,15 @@ def test_the_running_one_is_ahead_of_those_before_it_that_do_not_run(tmp_path):
     run = m._next()
     assert run is not None and run.id == b.id
     assert m.moves(a.id) == {dl.DOWN}
-    assert m.move_next(d.id) and _titles(m) == "BDAC"
+    assert m.move(d.id, dl.NEXT) and _titles(m) == "BDAC"
     assert m.job(b.id).state == dl.RUNNING and m.job(a.id).state == dl.PAUSED
 
 
 def test_the_next_to_start_is_the_first_in_the_new_order(tmp_path):
     m, _s, (a, b, c, d) = _queue(tmp_path)
     assert m._next().id == a.id
-    m.move_next(c.id)
-    m.move_down(b.id)                                   # A, C, D, B
+    m.move(c.id, dl.NEXT)
+    m.move(b.id, dl.DOWN)                                   # A, C, D, B
     with m._lock:                                       # A done, as the worker ends it
         m._jobs.remove(m._current)
         m._current = None
@@ -132,8 +132,8 @@ def test_paused_and_failed_jobs_move_too(tmp_path):
     m.pause(c.id)
     with m._lock:
         m._jobs[1].state, m._jobs[1].why = dl.FAILED, dl.WHY_DROPS
-    assert m.move_next(c.id) and _titles(m) == "CABD"
-    assert m.move_up(b.id) and _titles(m) == "CBAD"
+    assert m.move(c.id, dl.NEXT) and _titles(m) == "CABD"
+    assert m.move(b.id, dl.UP) and _titles(m) == "CBAD"
     assert m.job(c.id).state == dl.PAUSED and m.job(b.id).state == dl.FAILED
 
 
@@ -141,7 +141,7 @@ def test_the_new_order_is_kept_and_read_back(tmp_path):
     m, s, (a, b, c, d) = _queue(tmp_path)
     m.save()
     version = m.version
-    assert m.move_next(d.id) and m.move_down(a.id)       # D, B, A, C
+    assert m.move(d.id, dl.NEXT) and m.move(a.id, dl.DOWN)       # D, B, A, C
     assert m.dirty and m.version > version              # the window's beat saves it
     m.save()
     assert [k["id"] for k in json.loads(s[dl.QUEUE_KEY])] == [d.id, b.id, a.id, c.id]

@@ -1,5 +1,5 @@
-"""A Stalker / Ministra portal goes through a playlist export and import
-with its MAC address - not turned into an Xtream playlist."""
+"""A Stalker / Ministra portal is imported from a playlist export with its
+MAC address - not turned into an Xtream playlist."""
 from __future__ import annotations
 
 from dopeiptv.core.stores import PlaylistStore
@@ -13,14 +13,10 @@ class Settings(dict):
         self[key] = value
 
 
-def test_a_portal_keeps_its_mac_through_export_and_import():
-    a = PlaylistStore(Settings())
-    a.add({"name": "Portal", "kind": "stalker",
-           "server": "http://portal.invalid/c/", "mac": "00:1A:79:12:34:56",
-           "username": "", "password": ""})
-    data = a.export_data()
-    row = [r for r in data if r["kind"] == "stalker"][0]
-    assert row["mac"] == "00:1A:79:12:34:56"
+def test_a_portal_keeps_its_mac_through_an_import():
+    data = [{"name": "Portal", "kind": "stalker",
+             "server": "http://portal.invalid/c/", "mac": "00:1A:79:12:34:56",
+             "username": "", "password": "", "epg_url": "", "refresh": "never"}]
     b = PlaylistStore(Settings())
     before = len(b.items)
     assert b.import_data(data) == 1

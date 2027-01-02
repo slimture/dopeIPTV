@@ -442,13 +442,13 @@ def test_a_pin_is_four_to_twelve_digits_kept_hashed(tmp_path):
             yield str(o)
     kept = json.loads(profiles.raw(views["main"]).value(profiles.K_LIST) or "[]")
     assert "2468" not in list(values(kept))
-    assert store.grown_up_pin("2468") and not store.grown_up_pin("0000")
+    assert store.grown_up_pins()
     store.set_pin(kid.id, "1111")
-    assert not store.grown_up_pin("1111")         # a kids profile's PIN opens no Settings
     assert store.get(MAIN_ID).public().get("pin") is True
     assert "pin_hash" not in store.get(MAIN_ID).public()
     store.clear_pin(MAIN_ID)
     assert not store.get(MAIN_ID).has_pin
+    assert not store.grown_up_pins()              # a kids profile's PIN is no grown-up's
 
 
 def test_a_pin_asked_over_the_network_cannot_be_guessed(tmp_path, monkeypatch):

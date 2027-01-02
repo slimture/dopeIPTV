@@ -234,7 +234,11 @@ def test_the_record_is_by_folder_and_another_folders_is_not_borrowed(tmp_path):
     assert strm_served.known(record, "/media/b", "a" * 16) == {"p1": {("m", "2")}}
     assert strm_served.known(record, "/media/c", "a" * 16) == {}
     # One from before the folders were kept: by the id its manifest says.
-    strm_served.keep_titles(record, "c" * 16, {"p1": {("m", "3")}})
+    with open(record, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    doc["exports"]["c" * 16] = {"p1": {"m": ["3"], "e": {}}}
+    with open(record, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
     assert strm_served.known(record, "/media/c", "c" * 16) == {"p1": {("m", "3")}}
     strm_served.record(record, "d" * 16, "/media/c", "p2", {("m", "4")}, "c" * 16)
     assert strm_served.read_titles(record)["d" * 16] == {"p1": {("m", "3")}, "p2": {("m", "4")}}

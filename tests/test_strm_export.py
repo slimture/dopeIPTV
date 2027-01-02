@@ -151,7 +151,7 @@ def test_a_series_not_read_keeps_its_files_and_another_sources_stay(tmp_path):
     files = _files(tmp_path)
     # Never under the first one's names: a name of their own.
     assert files["Movies/Inception (2010)/Inception (2010).strm"].endswith("/vod/p1/m/1.mkv?token=" + KEY + "\n")
-    p1 = {"/".join(p) for p in se.read_manifest(str(tmp_path))["p1"]["files"]}
+    p1 = {"/".join(p) for p in se.read_state(str(tmp_path))["p1"].files()}
     p2 = {k for k in files if k.startswith("Movies/") and k not in p1}
     assert len(p2) == 3, p2
     c.fail = {"11"}
@@ -188,7 +188,7 @@ def test_nothing_is_written_through_a_link_or_outside_the_folder(tmp_path):
     assert (outside / "keep.strm").read_text() == "x"
     assert got.skipped == 5                      # three films, two episodes behind the links
     assert (root / "Shows" / "The Show" / "Season 02" / "The Show S02E01.strm").exists()
-    assert se.read_manifest(str(root))["p1"]["files"] == {
+    assert se.read_state(str(root))["p1"].files() == {
         ("Shows", "The Show", "Season 02", "The Show S02E01.strm")}
 
 
@@ -396,8 +396,8 @@ def vod_server(tmp_path):
     host = Host(pool)
     # What an export wrote: these titles alone open.
     host.titles = str(tmp_path / strm_served.TITLES)
-    strm_served.keep_titles(host.titles, EXPORT, {"p1": {("m", "1"), ("m", "2"), ("m", "3"), ("m", "4"),
-                                                         ("e", "10", "100"), ("e", "10", "200")}})
+    strm_served.record(host.titles, EXPORT, "/media/library", "p1", {
+        ("m", "1"), ("m", "2"), ("m", "3"), ("m", "4"), ("e", "10", "100"), ("e", "10", "200")})
     host.client = client
     cfg = hs.Config(open=hs.OPEN_OFF, port=0, tuners=0, token=TOKEN, device_id=hdhr.new_device_id())
     srv = hs.HomeServer(host, cfg, bind="127.0.0.1", discovery_port=0, make_client=lambda _pl: client,
@@ -601,15 +601,20 @@ def test_the_server_opens_only_what_an_export_wrote(vod_server, tmp_path):
 def test_what_the_exports_wrote_is_read_as_from_outside(tmp_path):
     from dopeiptv.core import strm_served
     path = str(tmp_path / strm_served.TITLES)
-    strm_served.keep_titles(path, "a" * 16, {"p1": {("m", "1"), ("e", "2", "3")}, "p2": set()})
-    strm_served.keep_titles(path, "b" * 16, {"p1": {("m", "9")}})
+    strm_served.record(path, "a" * 16, "/media/a", "p1", {("m", "1"), ("e", "2", "3")})
+    strm_served.record(path, "a" * 16, "/media/a", "p2", set())
+    strm_served.record(path, "b" * 16, "/media/b", "p1", {("m", "9")})
     assert strm_served.read_titles(path) == {"a" * 16: {"p1": {("m", "1"), ("e", "2", "3")}},
                                              "b" * 16: {"p1": {("m", "9")}}}
     if os.name == "posix":
         assert os.stat(path).st_mode & 0o777 == 0o600
-    # An export whose key is no longer kept let go as another is written.
-    strm_served.keep_titles(path, "b" * 16, {"p1": {("m", "8")}}, kept={"b" * 16})
-    assert strm_served.read_titles(path) == {"b" * 16: {"p1": {("m", "8")}}}
+    # Exactly what it wrote now; the oldest exports let go past the most kept.
+    strm_served.record(path, "b" * 16, "/media/b", "p1", {("m", "8")})
+    for n in range(strm_served.EXPORTS_MAX - 1):
+        strm_served.record(path, f"{n:016x}", f"/media/{n}", "p1", {("m", "5")})
+    got = strm_served.read_titles(path)
+    assert len(got) == strm_served.EXPORTS_MAX and "a" * 16 not in got
+    assert got["b" * 16] == {"p1": {("m", "8")}}
     served = strm_served.Served(path)
     assert served.wrote("b" * 16, "p1", ("m", "8")) and not served.wrote("b" * 16, "p1", ("m", "1"))
     assert not served.wrote("a" * 16, "p1", ("m", "1"))
