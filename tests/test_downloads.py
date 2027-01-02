@@ -783,3 +783,21 @@ def test_the_speed_over_the_last_seconds(monkeypatch):
     assert m.speed() is None
     m._took(0)                                          # from the start again
     assert list(m._samples) == [(1020.0, 0)]
+
+
+def test_downloads_on_a_drive_connected_after_the_start_are_found(tmp_path, monkeypatch):
+    """They were looked for as the app started and then never again."""
+    monkeypatch.setattr(dl, "AWAY_LOOK_S", 0.0)
+    root, away = tmp_path / "Downloads", tmp_path / "Away"
+    away.mkdir()
+    (away / "y.mp4").write_bytes(b"x" * 10)
+    (away / "y.mp4.dl.json").write_text(json.dumps({"kind": "movie", "source": "a", "stream_id": "2"}))
+    m = dl.Downloads(Settings({dl.DIR_KEY: str(root)}), gated=False)
+    m.start()
+    try:
+        assert _until(lambda: m.scanned) and not m.items()
+        away.rename(root)
+        assert _until(lambda: m.find("a", "movie", "2") is not None)
+        assert not m._away
+    finally:
+        m.close()

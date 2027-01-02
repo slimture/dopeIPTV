@@ -239,6 +239,10 @@ SIDECAR_FIELDS: dict[str, type | tuple[type, ...]] = {
 _NUMBER_MAX: dict[str, float] = {"added": 1e12, "size": 1e15, "format": 1e6}
 
 
+#: A folder that was not there is looked for this often.
+AWAY_LOOK_S = 10.0
+
+
 class Settings(Protocol):
     def value(self, key: str, default: Any = None) -> Any: ...
 
@@ -1040,6 +1044,8 @@ class Downloads:
         self._items: dict[tuple[str, str, str], Item] = {}
         self._scanned = False
         self._rescan = True
+        self._away = False
+        self._looked = 0.0
         self._folder = folder_of(settings)
         self._cap = int(cap_gb(settings) * GB)
         #: Job id -> why it may not run now ("" or missing: it may) - the
@@ -1461,7 +1467,7 @@ class Downloads:
 
     def _run(self) -> None:
         while not self._closed:
-            if self._rescan:
+            if self._rescan or self._came_back():
                 self._rescan = False
                 try:
                     self.scan()
@@ -2198,9 +2204,18 @@ class Downloads:
 
     # -- what is there ----------------------------------------------------------------
 
+    def _came_back(self) -> bool:
+        """Whether the folder, not there as it was read last - a drive not
+        connected yet -, is there now."""
+        if not self._away or time.monotonic() - self._looked < AWAY_LOOK_S:
+            return False
+        self._looked = time.monotonic()
+        return os.path.isdir(self._folder)
+
     def scan(self) -> None:
         """What is downloaded, read from the sidecars in the folder."""
         root = self._folder
+        self._away = not os.path.isdir(root)
         found: dict[tuple[str, str, str], Item] = {}
         for item in scan_folder(root):
             old = found.get(item.ident)
