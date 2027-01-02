@@ -20,6 +20,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -139,6 +140,54 @@ def read_guide(client):
     g._parse(g._download())
     g._loaded = True
     return g
+
+
+@pytest.mark.parametrize("kind, asks", [("vdr", "get_json"), ("dvbviewer", "_xml"), ("nextpvr", "call")])
+def test_a_guide_read_channel_by_channel_goes_on_or_gives_up(kind, asks, monkeypatch):
+    """Channels the server has no guide for, however many come first, leave
+    the others theirs; a server turned off halfway is not waited for once a
+    channel (thirty minutes and more for a long list) - a failure, so the
+    guide from before stays."""
+    import requests
+    c = {"vdr": VdrClient, "dvbviewer": DVBViewerClient, "nextpvr": NextPVRClient}[kind]("http://127.0.0.1:9")
+    c.mode, c.sid = "restfulapi", "s"
+    c._by_id = {i: {"epg_channel_id": f"c{i}", "name": f"C {i}"} for i in range(200)}
+    now = int(time.time())
+    stamp = datetime.fromtimestamp(now).strftime("%Y%m%d%H%M%S")
+    later = datetime.fromtimestamp(now + 600).strftime("%Y%m%d%H%M%S")
+    good = {"vdr": {"events": [{"title": "News", "start_time": now, "duration": 600}]},
+            "dvbviewer": ET.fromstring(f'<epg><programme start="{stamp}" stop="{later}"><title>News</title>'
+                                       "</programme></epg>"),
+            "nextpvr": ET.fromstring(f"<rsp><listings><l><name>News</name><start>{now}</start><end>{now + 600}"
+                                     "</end></l></listings></rsp>")}[kind]
+    asked: list[int] = []
+    answer = None
+
+    def ask(*_a, **_k):
+        asked.append(len(asked))
+        got = answer(len(asked) - 1)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    monkeypatch.setattr(c, asks, ask)
+    none = requests.HTTPError("404")
+    # The first eight have none, as a VDR's radio channels: the rest is read.
+    answer = lambda i: none if i < 8 else good              # noqa: E731
+    assert c._guide(None).count(b"<programme ") == 192 and len(asked) == 200
+    # None has any: not asked of every one.
+    asked.clear()
+    answer = lambda i: none                                 # noqa: E731
+    assert c._guide(None) == b"" and len(asked) == 50
+    # Turned off after twenty.
+    asked.clear()
+    answer = lambda i: good if i < 20 else requests.ConnectTimeout("off")       # noqa: E731
+    with pytest.raises(requests.ConnectTimeout):
+        c._guide(None)
+    assert len(asked) == 23
+    # One slow channel now and then is no reason to stop.
+    asked.clear()
+    answer = lambda i: requests.ReadTimeout("slow") if i % 3 else good          # noqa: E731
+    assert c._guide(None).count(b"<programme ") == 67 and len(asked) == 200
 
 
 # Every port the scan asks, closed (port 1), unless a test opens one.

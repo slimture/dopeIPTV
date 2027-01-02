@@ -38,7 +38,7 @@ from xml.etree import ElementTree as ET
 
 from ..core.log import log, register_secrets
 from ..i18n import LocalizedError, tr
-from .boxes import BoxClient, build_xmltv, child_text, clean_text, parse_xml
+from .boxes import BoxClient, Misses, build_xmltv, child_text, clean_text, parse_xml
 
 DEVICE = "dopeIPTV"
 DEFAULT_PIN = "0000"
@@ -244,17 +244,17 @@ class NextPVRClient(BoxClient):
         channels = self.guide_channels()
         now = int(time.time())
         events: list[dict] = []
-        failed = 0
+        misses = Misses()
         for i, (cid, _name) in enumerate(channels):
             try:
                 root = self.call("channel.listings", timeout=(6.0, 60.0), channel_id=cid,
                                  start=str(now - 3600), end=str(now + GUIDE_SECS))
             except Exception as e:
-                failed += 1
                 log.debug("nextpvr: no guide for %s (%s)", cid, type(e).__name__)
-                if failed >= 5 and not events:
+                if misses.give_up(e):
                     break
                 continue
+            misses.fine()
             found = root.find("listings")
             for item in found.findall("l") if found is not None else []:
                 genre = child_text(item, "genre") or ", ".join(

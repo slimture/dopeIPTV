@@ -42,7 +42,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from ..core._lazy_requests import requests
 from ..core.log import log
 from ..i18n import LocalizedError, tr
-from .boxes import BoxClient, build_xmltv, clean_text, items, rows_of
+from .boxes import BoxClient, Misses, build_xmltv, clean_text, items, rows_of
 
 STREAMDEV_PORT = 3000
 # How far ahead the guide is asked, and from how long ago (the running
@@ -304,7 +304,7 @@ class VdrClient(BoxClient):
         channels = self.guide_channels()
         events: list[dict] = []
         since = int(time.time()) - GUIDE_BACK
-        failed = 0
+        misses = Misses()
         for i, (cid, _name) in enumerate(channels):
             try:
                 js = self.get_json(f"/events/{quote(cid, safe='')}.json",
@@ -313,11 +313,11 @@ class VdrClient(BoxClient):
             except LocalizedError:
                 raise
             except Exception as e:
-                failed += 1
                 log.debug("vdr: no guide for %s (%s)", cid, type(e).__name__)
-                if failed >= 5 and not events:
+                if misses.give_up(e):
                     break
                 continue
+            misses.fine()
             for ev in rows_of(js.get("events") if isinstance(js, dict) else None):
                 start = _int(ev.get("start_time"))
                 contents = [str(c) for c in items(ev.get("contents")) if c]

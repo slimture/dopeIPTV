@@ -37,7 +37,7 @@ from xml.etree import ElementTree as ET
 
 from ..core.log import log
 from ..i18n import LocalizedError, tr
-from .boxes import BoxClient, build_xmltv, child_text, clean_text
+from .boxes import BoxClient, Misses, build_xmltv, child_text, clean_text
 
 STREAM_PORT = 7522
 GUIDE_SECS = 3 * 86400
@@ -232,18 +232,18 @@ class DVBViewerClient(BoxClient):
         now = time.time()
         span = {"lvl": "2", "start": f"{ole_day(now - 3600):.6f}", "end": f"{ole_day(now + GUIDE_SECS):.6f}"}
         events: list[dict] = []
-        failed = 0
+        misses = Misses()
         for i, (epg, _name) in enumerate(channels):
             try:
                 root = self._xml("/api/epg.html", dict(span, channel=epg), timeout=(6.0, 60.0))
             except LocalizedError:
                 raise
             except Exception as e:
-                failed += 1
                 log.debug("dvbviewer: no guide for %s (%s)", epg, type(e).__name__)
-                if failed >= 5 and not events:
+                if misses.give_up(e):
                     break
                 continue
+            misses.fine()
             for p in root.iter("programme"):
                 start, stop = local_time(p.get("start") or ""), local_time(p.get("stop") or "")
                 events.append({"channel": epg, "start": start, "stop": stop,

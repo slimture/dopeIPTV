@@ -105,6 +105,36 @@ def child_text(el: ET.Element, tag: str, lines: bool = False) -> str:
     return clean_text(found.text if found is not None else "", lines)
 
 
+class Misses:
+    """The channels a guide read one at a time got nothing for. A box that
+    does not answer SILENT_MAX times in a row has been turned off: each
+    channel left would wait its seconds out, most of an hour for a long
+    list. It raises then, so the guide from before stays. One that answers
+    that a channel has no guide is asked for the others, but not for all of
+    a list when EMPTY_MAX gave nothing."""
+    SILENT_MAX = 3
+    EMPTY_MAX = 50
+
+    def __init__(self) -> None:
+        self._silent = self._empty = 0
+
+    def fine(self) -> None:
+        self._silent = 0
+        self._empty = -1                # it gives guides: every channel is asked
+
+    def give_up(self, e: Exception) -> bool:
+        """*e* was raised for a channel: whether to stop asking."""
+        if isinstance(e, (requests.ConnectionError, requests.Timeout)):
+            self._silent += 1
+            if self._silent >= self.SILENT_MAX:
+                raise e
+            return False
+        self._silent = 0
+        if self._empty >= 0:
+            self._empty += 1
+        return self._empty >= self.EMPTY_MAX
+
+
 class Taken(set[int]):
     """The ids stable_id handed out, and where a run of them ends: ``after``
     maps a taken id to one further on with every id between them taken."""
