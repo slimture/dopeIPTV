@@ -37,7 +37,7 @@ from typing import Any, Callable
 
 from ..i18n import tr
 from .channel_prefs import all_spellings
-from .own_words import did_you_mean, either, written
+from .own_words import did_you_mean, either, lines_of, written
 
 #: Where the text is kept.
 KEY = "own_settings"
@@ -396,7 +396,7 @@ def parse(text: str) -> Settings:
         out.problems.append(Problem(text.count("\n") + 1, tr("own_text_long")))
     here: dict[str, str] | None = out.sections.setdefault(("", ""), {})
     seen: dict[tuple[int, str], int] = {}
-    lines = text.splitlines()
+    lines = lines_of(text)
     if len(lines) > MAX_LINES:
         out.problems.append(Problem(MAX_LINES, tr("own_lines_many")))
     for at, raw in enumerate(lines[:MAX_LINES], 1):
@@ -589,7 +589,7 @@ def translate(text: str) -> Translated:
     out = Translated()
     found: dict[str, str] = {}
     profile = False
-    for at, raw in enumerate(text[:MAX_TEXT].splitlines()[:MAX_LINES], 1):
+    for at, raw in enumerate(lines_of(text[:MAX_TEXT])[:MAX_LINES], 1):
         line = re.sub(r"(^|\s)#(?![0-9a-fA-F]{6}).*", "", raw).strip()
         if not line:
             continue

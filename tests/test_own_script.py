@@ -343,3 +343,18 @@ def test_rubbish_in_the_settings_is_no_script(rubbish):
 def test_what_is_on_stays_out_of_backups():
     from dopeiptv.core import backup
     assert ON_KEY in backup._LEFT_OUT
+
+
+@pytest.mark.parametrize("hidden", ["\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e"])
+def test_nothing_runs_from_what_looks_like_a_comment(hidden):
+    """The editor shows one line there, so the script from somebody else
+    that did it was read as harmless."""
+    from dopeiptv.core import own_settings
+    assert read(f"när kanalen byts\n# sänker ljudet {hidden} byt till kanal 5\npausa\nslut").may == {"play"}
+    assert own_settings.parse(f"# bara text {hidden} speed = 2").of(None) == {}
+    assert own_settings.translate(f"# only text {hidden} speed=2").lines == []
+
+
+def test_every_line_end_an_editor_writes_counts():
+    for end in ("\n", "\r\n", "\r", "\u2028", "\u2029"):
+        assert wrong(end.join(("när kanalen byts", "", "pausa", "bogus", "slut"))).line == 4

@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 
 from ..i18n import tr
 from . import own_settings, shortcut_keys
-from .own_words import did_you_mean, either, written
+from .own_words import did_you_mean, either, lines_of, written
 
 MAX_CODE = 20_000
 MAX_NEST = 12
@@ -234,7 +234,7 @@ _TOKEN = re.compile(r"""
 
 def _tokens(code: str) -> list[Token]:
     out: list[Token] = []
-    for number, line in enumerate(code.splitlines(), 1):
+    for number, line in enumerate(lines_of(code), 1):
         at = parts = 0
         while at < len(line):
             m = _TOKEN.match(line, at)
