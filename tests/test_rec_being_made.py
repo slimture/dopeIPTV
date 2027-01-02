@@ -206,3 +206,15 @@ def test_a_hidden_one_that_could_not_go_leaves_nothing_where_it_was_to_go(win, m
     assert len(said) == 1 and is_hidden(old)
     assert not list(win.folder.rglob("Other.ts*"))
     assert not list((win.folder / "Films").glob("*"))
+
+
+def test_keep_that_could_not_be_written_is_said(win, monkeypatch):
+    said: list = []
+    monkeypatch.setattr(mr.message_box, "warning", lambda *a, **k: said.append(a))
+    win.mode = "rec"
+    it = _item(win, "Old.ts")
+    win._rec_set_keep([it], True)
+    assert it["_keep"] is True and said == [] and win.rec.is_kept(it["_path"])
+    monkeypatch.setattr(win.rec, "write_info", lambda *a, **k: False)
+    win._rec_set_keep([it], False)
+    assert it["_keep"] is True and len(said) == 1

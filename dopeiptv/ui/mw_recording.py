@@ -2036,8 +2036,9 @@ class _RecordingMixin(_TimeshiftMixin):
         lay.addWidget(btns)
         if d.exec() != QDialog.DialogCode.Accepted:
             return
-        self.rec.write_info(path, title_edit.text(),
-                            desc_edit.toPlainText())
+        if not self.rec.write_info(path, title_edit.text(),
+                                   desc_edit.toPlainText()):
+            message_box.warning(self, tr("rec_info_title"), tr("rec_hide_failed"))
         cur = self.cat_list.currentItem()
         self._load_items(
             cur.data(Qt.ItemDataRole.UserRole) if cur else None)
@@ -2191,11 +2192,15 @@ class _RecordingMixin(_TimeshiftMixin):
     def _rec_set_keep(self, items: list[dict], on: bool) -> None:
         """Keep, or not, on the recordings picked: a series rule's retention
         never deletes one kept (its sidecar's ``keep``)."""
+        failed = False
         for it in items:
             path = str(it.get("_path") or "")
-            if path:
-                self.rec.set_keep(path, on)
+            if path and self.rec.set_keep(path, on):
                 it["_keep"] = bool(on)
+            else:
+                failed = True
+        if failed:
+            message_box.warning(self, tr("rec_info_title"), tr("rec_hide_failed"))
         cur = self.cat_list.currentItem()
         if self.mode == "rec":
             self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)

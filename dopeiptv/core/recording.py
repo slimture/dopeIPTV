@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import os
+import secrets
 import shutil
 import stat
 import subprocess
@@ -211,6 +212,9 @@ def format_size(nbytes: float) -> str:
 INFO_MAX = 64 * 1024
 INFO_TITLE_MAX, INFO_DESC_MAX, INFO_CHANNEL_MAX, INFO_ICON_MAX = 500, 8000, 200, 4096
 _INFO_START_MAX = 1e11
+#: One change of a sidecar at a time in this process: each reads what is
+#: there and writes the whole anew.
+_INFO_LOCK = threading.RLock()
 #: A recording's episode as the guide said it (core/series_rules.episode_key:
 #: "2:5", ":12", "2:5:1"), kept with the programme's title in its sidecar -
 #: what a series rule's "only new episodes" looks for on the disk.
@@ -264,7 +268,7 @@ def _info_text(value: object, most: int, lines: bool = False) -> str:
                    for c in value[:most]).strip()
 
 
-def _read_info_file(path: str) -> tuple[dict, bool]:
+def _read_info_file(path: str, strict: bool = False) -> tuple[dict, bool]:
     """A recording's sidecar at *path* as the app reads it - only title,
     description, channel (bounded text), start (a time, core/num.py) and
     icon (``kept_icon``), each of its type - and whether its icon held what
@@ -274,12 +278,16 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     series rule that scheduled it (``rule``, an id of its form), the
     person's Keep (``keep``: true alone), whether it is hidden from the home
     server's devices (``hidden``: true alone) and the airing it is of or a part
-    of (``airing``: its programme's start)."""
+    of (``airing``: its programme's start). *strict*: OSError for one that
+    is there and could not be read - a share that dropped -, which is no
+    empty one to be written over."""
     from . import safe_json
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                      | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError:
+        if strict and os.path.lexists(path) and not os.path.islink(path):
+            raise
         return {}, False
     try:
         with os.fdopen(fd, "rb") as fh:
@@ -287,6 +295,8 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
                 return {}, False
             raw = fh.read(INFO_MAX + 1)
     except OSError:
+        if strict:
+            raise
         return {}, False
     if len(raw) > INFO_MAX:
         return {}, False
@@ -325,6 +335,50 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     if airing > 0:
         out["airing"] = airing
     return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
+
+
+def _write_info_file(path: str, data: bytes, step: bool) -> None:
+    """*data* as the sidecar *path*, whole or not at all: a file of its own
+    in the same folder first, put in its place once it is closed. What was
+    there stays when that fails (OSError) - a full disk, a share that went -,
+    and nothing else is left. A link in its place is replaced, never written
+    through. Its access is what the old one's was. *step*: never for a moment
+    without one in its place, or not at all; else, where a share cannot put
+    a file over another, the old one is moved aside first."""
+    # Short, and not made of the recording's name: that one may already be
+    # as long as a name can be.
+    new = os.path.join(os.path.dirname(path), f".{secrets.token_hex(8)}.info.new")
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        try:
+            was = os.lstat(path)
+        except OSError:
+            was = None
+        plain = was is not None and stat.S_ISREG(was.st_mode)
+        if was is not None and plain and os.name != "nt":
+            with contextlib.suppress(OSError):
+                os.chmod(new, stat.S_IMODE(was.st_mode))
+        try:
+            os.replace(new, path)
+        except OSError:
+            if step or not plain:
+                raise
+            aside = new + ".old"
+            os.rename(path, aside)
+            try:
+                os.rename(new, path)
+            except OSError:
+                os.rename(aside, path)
+                raise
+            with contextlib.suppress(OSError):
+                os.remove(aside)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(new)
+        raise
 
 
 def episodes_on_disk(root: str, most: int = EPISODES_SCAN_MAX) -> set[tuple[str, str]]:
@@ -779,20 +833,23 @@ class RecordingManager(QObject):
         older release wrote): gone from the file, not only from the list."""
         info, scrub = _read_info_file(self.info_path(video_path))
         if scrub:
-            self.write_info(video_path, info.get("title", ""), info.get("description", ""),
-                            icon="", channel=info.get("channel", ""),
-                            start=float(info.get("start") or 0))
-            log.info("record: a recording's sidecar held a logo address with a login: "
-                     "written again without it")
+            if self.write_info(video_path, None, None, icon=""):
+                log.info("record: a recording's sidecar held a logo address with a login: "
+                         "written again without it")
         return info
 
-    def write_info(self, video_path: str, title: str, description: str,
+    def write_info(self, video_path: str, title: str | None, description: str | None,
                    icon: str | None = None, channel: str | None = None,
                    start: float | None = None,
                    episode: tuple[str, str] | None = None,
                    rule: str | None = None, keep: bool | None = None,
-                   airing: float | None = None, hidden: bool | None = None) -> None:
-        """Save a title/description/icon sidecar next to the recording.
+                   airing: float | None = None, hidden: bool | None = None) -> bool:
+        """Save a title/description/icon sidecar next to the recording:
+        whole, or the one there is stays as it was (``_write_info_file``).
+        Whether it was written - not on a full disk, a folder that cannot
+        be written, or over one that could not be read.
+
+        *title*, *description*: None keeps what is there.
 
         *icon* is the channel logo URL, kept so the Recordings list can show
         the same badge as live TV even after a restart (the running job's
@@ -811,9 +868,25 @@ class RecordingManager(QObject):
         and while it is hidden the sidecar is changed in one step, never for
         a moment without saying so. When title, description, icon, channel,
         rule, Keep and hidden are all empty the sidecar is removed so the filename is used again."""
+        with _INFO_LOCK:
+            return self._write_info(video_path, title, description, icon, channel, start,
+                                    episode, rule, keep, airing, hidden)
+
+    def _write_info(self, video_path: str, title: str | None, description: str | None,
+                    icon: str | None, channel: str | None, start: float | None,
+                    episode: tuple[str, str] | None, rule: str | None, keep: bool | None,
+                    airing: float | None, hidden: bool | None) -> bool:
         sidecar = self.info_path(video_path)
-        old = (self.read_info(video_path)
-               if None in (icon, channel, start, episode, rule, keep, airing, hidden) else {})
+        try:
+            old = _read_info_file(sidecar, strict=True)[0]
+        except OSError as e:
+            log.warning("record: a recording's info could not be read, so it is not changed (%s)",
+                        e.strerror)
+            return False
+        if title is None:
+            title = str(old.get("title") or "")
+        if description is None:
+            description = str(old.get("description") or "")
         if hidden is None:
             hidden = old.get("hidden") is True
         if airing is None:
@@ -841,9 +914,12 @@ class RecordingManager(QObject):
         if not (title or description or icon or channel or code or rule or keep or hidden):
             try:
                 os.remove(sidecar)
-            except OSError:
+            except FileNotFoundError:
                 pass
-            return
+            except OSError as e:
+                log.warning("record: a recording's info was not removed (%s)", e.strerror)
+                return False
+            return True
         data: dict[str, Any] = {"title": title, "description": description, "icon": icon}
         if channel:
             data["channel"] = channel
@@ -860,16 +936,13 @@ class RecordingManager(QObject):
         if 1 <= start <= _INFO_START_MAX:
             data["start"] = int(start)
         try:
-            # A link planted in its place is not written through.
-            to = sidecar + ".new" if hidden else sidecar
-            fd = os.open(to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-                         | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
-            if hidden:
-                os.replace(to, sidecar)
-        except (OSError, ValueError):
-            pass
+            _write_info_file(sidecar, json.dumps(data).encode(),
+                             step=bool(hidden and old.get("hidden")))
+        except (OSError, ValueError) as e:
+            log.warning("record: a recording's info was not written (%s)",
+                        getattr(e, "strerror", None) or type(e).__name__)
+            return False
+        return True
 
     def _info_at_start(self, path: str, j: dict, start: float) -> None:
         """A job's sidecar as its recording starts: its channel's logo and
@@ -2315,25 +2388,21 @@ class RecordingManager(QObject):
             journal.done(path)
         self.prune_path(path)
 
-    def set_keep(self, path: str, keep: bool) -> None:
+    def set_keep(self, path: str, keep: bool) -> bool:
         """The person's Keep on recording *path*: a series rule's retention
-        never deletes it (its sidecar's ``keep``)."""
-        info = self.read_info(path)
-        self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
-                        keep=bool(keep))
+        never deletes it (its sidecar's ``keep``). Whether it was kept so."""
+        return self.write_info(path, None, None, keep=bool(keep))
 
     def set_hidden(self, path: str, hidden: bool) -> bool:
         """Recording *path* hidden from the home server's devices - every
         one but an admin's (services/server_rec.py) - or shown to them
         again: its sidecar's ``hidden``. Whether it was kept: a folder that
         cannot be written keeps nothing."""
-        info = self.read_info(path)
-        self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
-                        hidden=bool(hidden))
+        written = self.write_info(path, None, None, hidden=bool(hidden))
         if hidden:
             from . import library_kept
             library_kept.forget_all()       # a shared folder's kept list may name it
-        return is_hidden(path) is bool(hidden)
+        return written and is_hidden(path) is bool(hidden)
 
     def is_kept(self, path: str) -> bool:
         return self.read_info(path).get("keep") is True
@@ -3558,10 +3627,9 @@ class RecordingManager(QObject):
     def _note(self, path: str, text: str) -> None:
         """*text* added to recording *path*'s description (its sidecar)."""
         try:
-            info = self.read_info(path)
-            desc = str(info.get("description") or "").strip()
-            self.write_info(path, str(info.get("title") or ""),
-                            f"{desc}\n\n{text}" if desc else text)
+            with _INFO_LOCK:
+                desc = str(self.read_info(path).get("description") or "").strip()
+                self.write_info(path, None, f"{desc}\n\n{text}" if desc else text)
         except Exception as e:          # never in a recording's way
             log.debug("record: a recording's info not written: %s", e)
 
