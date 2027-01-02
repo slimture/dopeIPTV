@@ -21,6 +21,7 @@ import hashlib
 import os
 import re
 import time
+from collections.abc import Callable
 from typing import Any
 
 from ..core import channel_prefs
@@ -144,11 +145,13 @@ def sweep_subtitle_copies(now: float | None = None) -> int:
     return gone
 
 
-def _subtitle_to_load(path: str) -> str:
+def _subtitle_to_load(path: str, unsaid: Callable[[], bool] | None = None) -> str:
     """*path*, or a copy of it without the right-to-left marks a file
     translated from Arabic or Hebrew can keep around every line
     (subtitle_text.py). The copy goes to the cache under the same file
-    name, so the player still reads a language from it."""
+    name, so the player still reads a language from it. *unsaid*: whether
+    nothing may be written or logged, for a caller who knows which playback
+    it is for (media/beside.py); else whether what plays now is private."""
     try:
         if os.path.getsize(path) > _SUB_FIX_MAX_BYTES:
             return path
@@ -161,7 +164,7 @@ def _subtitle_to_load(path: str) -> str:
     if fixed is None or not base:
         return path
     from ..core.privacy import playing_private
-    if playing_private():
+    if (unsaid() if unsaid is not None else playing_private()):
         # A copy in the cache would say what was watched: the file as it is.
         return path
     key = hashlib.sha1(os.path.abspath(path).encode(
@@ -202,6 +205,12 @@ class TracksMixin:
     _second_sid: int | None = None
     _beside: Any = None         # the subtitle files beside what plays (beside.Beside)
     _subs_folder = ""                       # where one was last picked
+
+    def _beside_over(self) -> None:
+        """Nothing more is looked for beside what played (media/beside.py)."""
+        near, self._beside = self._beside, None
+        if near is not None:
+            near.over()
 
     def _sub_defaults(self, mode: str, live: bool, set_opt) -> None:
         """The subtitle track a stream opens with, and whether it shows.

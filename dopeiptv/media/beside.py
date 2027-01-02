@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..core import library
+from ..core import library, privacy
 from ..core.log import log
 
 if TYPE_CHECKING:
@@ -73,31 +73,48 @@ class Beside:
         self._looked = threading.Event()
         self._added: list[_File] | None = None
         self._until = time.monotonic() + WAIT_S
+        # As it began: on a slow folder the look is still going on when a
+        # private film was stopped and private viewing ended.
+        self._private = privacy.playing_private()
+        self._over = False
         threading.Thread(target=self._look, name="subtitles-beside", daemon=True).start()
+
+    def over(self) -> None:
+        """What plays was stopped, or is another: a look still going on
+        adds, writes and logs nothing."""
+        self._over = True
+
+    def _unsaid(self) -> bool:
+        return self._over or self._private or privacy.playing_private()
 
     def _look(self) -> None:
         from ..core import subtitle_files
         from .tracks import _holds_subtitles, _subtitle_to_load
         try:
             for f in subtitle_files.beside(self.url)[:MOST]:
+                if self._over:
+                    return
                 if _same(f.path) in self._have or not _holds_subtitles(f.path):
                     continue
                 w = f.words
-                self._files.append(_File(_subtitle_to_load(f.path), w.lang, _title(f),
+                self._files.append(_File(_subtitle_to_load(f.path, self._unsaid), w.lang, _title(f),
                                          not (w.lang or w.forced or w.sdh), w.default))
             for f in subtitle_files.akin(self.url)[:MOST - len(self._files)]:
+                if self._over:
+                    return
                 if _same(f.path) not in self._have and _holds_subtitles(f.path):
                     # By its whole name, which says which cut it is of.
-                    self._files.append(_File(_subtitle_to_load(f.path), f.words.lang,
+                    self._files.append(_File(_subtitle_to_load(f.path, self._unsaid), f.words.lang,
                                              os.path.basename(f.path), False, False, True))
         except Exception as e:
-            log.debug("subtitles beside the file not looked for: %s", type(e).__name__)
+            if not self._over:
+                log.debug("subtitles beside the file not looked for: %s", type(e).__name__)
         finally:
             self._looked.set()
 
     def poll(self, m: Any) -> None:
         """(the window's thread) Given to the player once both are ready."""
-        if self._added is not None or not self._looked.is_set():
+        if self._over or self._added is not None or not self._looked.is_set():
             return
         if self._files and not (m.track_list or []):
             return                          # the file's own tracks first

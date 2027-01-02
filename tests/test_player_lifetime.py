@@ -375,7 +375,7 @@ def test_explicit_subtitles_off_wins_over_saved_file_and_pending_language_rule()
 
     m = Core()
     p = NS(_pref_aid=None, _pref_sid="no", _pref_sub_files=["test.srt"],
-           video=NS(mpv=m), track_selected=Mock(), _ttx_forget=Mock())
+           video=NS(mpv=m), track_selected=Mock(), _ttx_forget=Mock(), _beside_over=Mock())
     EmbeddedPlayer._play_tracks(p, m, False)
     assert not m["sub-visibility"]
     assert m.command.call_args.args[2] == "append"

@@ -2342,6 +2342,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         """Not opened: nothing of it kept, its rewind buffer let go."""
         from . import second_subtitles
         second_subtitles.reset(self)
+        self._beside_over()
         self.current_url = None
         self._reset_stream_info()
         self._ao_reset()
@@ -2649,6 +2650,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             log.debug("sub-files %r failed: %s", for_log(sub_files), e)
         # Those beside a video of this computer's, looked for meanwhile.
         from . import beside
+        self._beside_over()
         self._beside = beside.for_play("" if live else url, sub_files)
 
     def _play_sound(self, m) -> None:
@@ -3791,6 +3793,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 except Exception:
                     pass
         self.stop_stream_record()
+        self._beside_over()
         self.current_url = None
         self.title_lbl.setText("")
         self._center_hide_timer.stop()

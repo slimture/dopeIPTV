@@ -208,6 +208,13 @@ p._load_subtitle_file()
 p._load_subtitle_file()
 assert asked[1:] == [os.path.expanduser("~"), os.path.dirname(film)], asked
 print("FOLDER_OK")
+p.current_url = film
+first = p._beside
+assert p.play(film, "Film") and first._over and not p._beside._over
+second = p._beside
+p.stop()
+assert second._over and p._beside is None
+print("OVER_OK")
 """
 
 
@@ -216,7 +223,7 @@ def test_the_window_s_player_shows_it_as_the_setting_says(tmp_path, mode, shown)
     film = _film(tmp_path, ".srt")
     r = subprocess.run([sys.executable, "-c", _CHILD, film, mode], capture_output=True, text=True,
                        cwd=ROOT, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
-    assert f"SUBS 1 SHOWN {shown}" in r.stdout and "FOLDER_OK" in r.stdout, r.stdout + r.stderr[-2500:]
+    assert f"SUBS 1 SHOWN {shown}" in r.stdout and "FOLDER_OK" in r.stdout and "OVER_OK" in r.stdout, r.stdout + r.stderr[-2500:]
 
 
 def test_the_window_s_player_shows_none_named_otherwise(tmp_path):
@@ -230,3 +237,63 @@ def test_the_window_s_player_shows_none_named_otherwise(tmp_path):
 def test_the_home_server_and_the_player_go_by_the_same_rules():
     from dopeiptv.services import server_subtitles
     assert server_subtitles.beside is subtitle_files.beside
+
+
+@pytest.fixture
+def slow_folder(tmp_path, monkeypatch):
+    """A film with a subtitle that needs a copy in the cache, in a folder that
+    answers only once it is let go: (film, the cache, what was logged, go)."""
+    import logging
+    import threading
+
+    from dopeiptv.core import app_folders, privacy
+    from dopeiptv.core.log import log
+    film = _film(tmp_path, name="The Bridge")
+    (tmp_path / "The Bridge.sv.srt").write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\n\u202bHej.\u202c\n", encoding="utf-8")
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(app_folders, "cache", lambda: str(cache))
+    go, real, said = threading.Event(), subtitle_files.beside, []
+    monkeypatch.setattr(subtitle_files, "beside", lambda video: go.wait(5) and real(video))
+
+    class Catch(logging.Handler):
+        def emit(self, record):
+            said.append(record.getMessage())
+    h, level = Catch(), log.level
+    log.setLevel(logging.DEBUG)
+    log.addHandler(h)
+    yield film, cache, said, go
+    go.set()
+    log.removeHandler(h)
+    log.setLevel(level)
+    privacy.set_private(False)
+    privacy.playback_stopped()
+
+
+def test_a_late_look_says_nothing_of_a_film_that_was_private(slow_folder):
+    from dopeiptv.core import privacy
+    film, cache, said, go = slow_folder
+    privacy.set_private(True)
+    privacy.playback_started("movie", 7)
+    b = beside.for_play(film, [])
+    privacy.set_private(False)
+    privacy.playback_stopped()
+    go.set()
+    assert [f.path for f in _looked(b)._files] == [film[:-3] + ".sv.srt"]
+    assert not cache.exists() and not [s for s in said if "Bridge" in s]
+
+
+def test_a_look_whose_play_is_over_writes_and_says_nothing(slow_folder):
+    film, cache, said, go = slow_folder
+    b = beside.for_play(film, [])
+    b.over()
+    go.set()
+    assert not _looked(b)._files and not cache.exists() and not said
+    b.poll(None)                # and adds nothing to what plays instead
+
+
+def test_a_film_that_is_not_private_has_its_copy(slow_folder):
+    film, cache, said, go = slow_folder
+    go.set()
+    (f,) = _looked(beside.for_play(film, []))._files
+    assert f.path.startswith(str(cache)) and [s for s in said if "The Bridge.sv.srt" in s]

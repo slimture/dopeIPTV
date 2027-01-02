@@ -552,7 +552,7 @@ def test_a_subtitle_files_name_stays_out_of_the_log(tmp_path):
     log.addHandler(h)
     try:
         sub = tmp_path / "The Bridge.ar.srt"
-        sub.write_text("1\n00:00:01,000 --> 00:00:02,000\n‫مرحبا‬\n", encoding="utf-8")
+        sub.write_text("1\n00:00:01,000 --> 00:00:02,000\n‫Hej.‬\n", encoding="utf-8")
 
         class W(_SubtitlesMixin):
             _RESUMABLE = MainWindow._RESUMABLE
