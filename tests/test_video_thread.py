@@ -1094,6 +1094,16 @@ def test_the_rows_time_keeps_its_width_while_shown():
     label.setText("DVR −0:21 / 1:00")
     steady_width(label, bar_)
     assert label.minimumWidth() > widths[0]           # a longer text: wider
+    wide = label.minimumWidth()
+    label.setText("DVR 1:00")
+    steady_width(label, bar_)
+    assert label.minimumWidth() == wide               # its time may come back
+    label.setText("DVR −0:21 · A programme with a rather long title of its own")
+    steady_width(label, bar_)
+    assert label.minimumWidth() > wide + 80
+    label.setText("DVR 1:00")
+    steady_width(label, bar_)
+    assert label.minimumWidth() == widths[0]          # the title's room given back
     bar_.hide()
     label.setText("DVR 0:30")
     steady_width(label, bar_)

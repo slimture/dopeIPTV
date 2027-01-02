@@ -115,12 +115,18 @@ def live_button() -> QPushButton:
     return b
 
 
+#: Room a label keeps for a time coming back (px); more than this was a
+#: programme's title, and goes back to the slider.
+_ROOM_KEPT = 80
+
+
 def steady_width(label: QLabel, bar: QWidget, showing: bool = False) -> None:
     """While *bar* is up, *label* is as wide as its text with every digit
-    its widest, and never narrower than it was: a time ticking from 0:08
+    its widest, and not narrower than it was while only its time changes: a time ticking from 0:08
     to 0:11 changed the label's width - and moved the slider beside it -
     nearly every second, and a picture of the row taken between the text
-    and its layout showed it squeezed. Hidden, it starts afresh; *showing*:
+    and its layout showed it squeezed. A title gone from it gives its room
+    back: the slider stayed half as long at LIVE. Hidden, it starts afresh; *showing*:
     the bar is about to show (set before it is placed, never after)."""
     if bar.isHidden() and not showing:
         if label.minimumWidth():
@@ -134,7 +140,7 @@ def steady_width(label: QLabel, bar: QWidget, showing: bool = False) -> None:
     m = label.contentsMargins()
     extra = m.left() + m.right() + 2 * max(0, label.margin()) + max(0, label.indent())
     want = fm.horizontalAdvance(_DIGIT.sub(widest, text)) + extra + 1
-    if want > label.minimumWidth():
+    if want > label.minimumWidth() or label.minimumWidth() - want > _ROOM_KEPT:
         label.setMinimumWidth(want)
 
 
