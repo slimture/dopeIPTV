@@ -116,6 +116,113 @@ def test_a_walk_under_way_goes_on(tmp_path, jobs):
     assert w._local_scan_token == token and len(jobs) == 1
 
 
+class _Keeps(_Window):
+    """A window that keeps its library as the app's does."""
+    pool = None
+
+    def __init__(self, cache):
+        super().__init__()
+        self._library_cache_path = lambda: str(cache)
+
+    _library_cache = ml._LocalFilesMixin._library_cache
+    _save_library_cache = ml._LocalFilesMixin._save_library_cache
+
+    def films(self, root):
+        return len(self._library_cache()[str(root)]["movies"])
+
+
+@pytest.fixture
+def library(tmp_path, jobs, monkeypatch):
+    """A library walked once, on a drive of its own (``at``)."""
+    from dopeiptv.core import whole_listing
+    at = ["drive"]
+    monkeypatch.setattr(whole_listing, "mount_of", lambda _p: at[0])
+    root = _films(tmp_path)
+    w = _Keeps(tmp_path / "library.json")
+    w._current_cat = str(root)
+    w.settings.setValue("local_view", "series")
+    w._load_local_items(str(root))
+    _drain(jobs)
+    assert len(_names(w)) == w.films(root) == 3
+    return w, root, at
+
+
+def test_what_is_kept_in_the_middle_of_a_walk_is_what_is_shown(library, jobs, monkeypatch):
+    """A walk left after fifteen seconds left the library with what that
+    walk had come to."""
+    w, root, _at = library
+    (root / "New (2020).mkv").write_bytes(b"x")
+    real = mll.library.walk_slice
+
+    def part(state, **kw):
+        real(state, **kw)
+        state["movies"][:] = [m for m in state["movies"] if "New" in m["name"]]
+        return False, False
+    monkeypatch.setattr(mll.library, "walk_slice", part)
+    w._local_cache_saved = float("-inf")
+    w._local_rescan()
+    _pool, fn, done, _err = jobs.pop(0)
+    done(fn())
+    assert w.films(root) == len(w._local_movies_rows) == 4
+
+
+@pytest.mark.parametrize("left", [True, False], ids=["an empty mount point", "no folder"])
+def test_a_library_whose_drive_is_away_keeps_its_list(library, jobs, left):
+    w, root, at = library
+    looked = []
+    w._lw_look_again = lambda: looked.append(1)
+    away = root.with_name("Away")
+    root.rename(away)
+    at[0] = "/"
+    if left:
+        root.mkdir()
+    w._local_rescan()
+    _drain(jobs)
+    assert len(_names(w)) == w.films(root) == 3 and looked and not w._local_scan_active
+    if left:
+        root.rmdir()
+    (away / "New (2020).mkv").write_bytes(b"x")
+    away.rename(root)
+    at[0] = "drive"
+    w._load_local_items(str(root))              # a visit walks it again
+    _drain(jobs)
+    assert len(_names(w)) == w.films(root) == 4
+
+
+def test_a_drive_that_errs_in_the_middle_of_a_walk_drops_nothing(library, jobs, monkeypatch):
+    import errno
+    w, root, _at = library
+    scandir = os.scandir
+
+    def errs(path="."):
+        if str(path).endswith("Film 1 (2001)"):
+            raise OSError(errno.EIO, "no answer", str(path))
+        return scandir(path)
+    monkeypatch.setattr(os, "scandir", errs)
+    w._local_rescan()
+    _drain(jobs)
+    assert len(_names(w)) == w.films(root) == 3
+
+
+def test_a_library_emptied_or_taken_away_by_the_person_shows_it(library, jobs):
+    import shutil
+    w, root, _at = library
+    away = root.with_name("Away")
+    root.rename(away)
+    w._local_rescan()
+    _drain(jobs)
+    assert not _names(w) and w.films(root) == 3
+    away.rename(root)
+    w._load_local_library(str(root), show_cache=False, quiet=True)
+    _drain(jobs)
+    assert len(_names(w)) == 3
+    for d in list(root.iterdir()):
+        shutil.rmtree(d)
+    w._local_rescan()
+    _drain(jobs)
+    assert not _names(w) and w.films(root) == 0
+
+
 def test_switching_roots_drops_stale_rows_and_pending_job(tmp_path, jobs):
     a = _films(tmp_path)
     b = tmp_path / "Second"

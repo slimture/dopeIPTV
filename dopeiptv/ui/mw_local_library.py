@@ -25,7 +25,7 @@ import threading
 import time
 
 from ..core.audiotags import cover_bytes, read_tags
-from ..core import cache_file, library, local_art, local_art_cache, offline, privacy
+from ..core import cache_file, library, local_art, local_art_cache, offline, privacy, whole_listing
 from ..core import local_listing as local_order
 from ..core.log import log
 from ..core.workers import run_async
@@ -66,6 +66,34 @@ def _itunes_cover(url: str) -> bool:
         return False
     host = rest.split("/", 1)[0].split(":", 1)[0].lower()
     return host == "mzstatic.com" or host.endswith(".mzstatic.com")
+
+
+def _files_of(held: dict) -> set[str]:
+    """The files and album folders of a library, as walked or as cached."""
+    paths = {str(e[2]) for eps in (held.get("series") or {}).values() for e in eps if len(e) > 2}
+    paths.update(str(m.get("_path") or "") for m in held.get("movies") or () if isinstance(m, dict))
+    for kind in ("collections", "extras"):
+        for files in (held.get(kind) or {}).values():
+            paths.update(str(p) for p in files)
+    paths.update(str(d) for d in held.get("albums") or ())
+    return paths
+
+
+def _look_whole(root: str, state: dict, cached: dict | None) -> None:
+    """(the pool's) Whether the walk just ended saw *root* whole
+    (core/whole_listing.py), told in its *state*: ``whole``; ``missing``, the
+    folder is not there; ``gone``, it was taken away by somebody, not its
+    drive."""
+    before, after = state["place"], whole_listing.place(root)
+    last = (cached or {}).get("mount")
+    last = last if isinstance(last, str) else ""
+    other = after is not None and last not in ("", after.mount)
+    state["whole"] = whole_listing.same(
+        before, after, last, _files_of(cached or {}) if other else (),
+        _files_of(state) if other else ()) \
+        and all(e.errno in whole_listing.LEFT_OUT for e in state["errors"])
+    state["missing"] = after is None and not os.path.isdir(root)
+    state["gone"] = state["missing"] and whole_listing.moved_away(root, last)
 
 
 def _merged(old: list, new: list, key) -> list:
@@ -226,10 +254,17 @@ class _LocalLibraryMixin(_LocalNfoMixin):
     def _local_scan_step(self, root: str, state: dict, token: int,
                          cached: dict | None) -> None:
         def job():
-            return library.walk_slice(state, junk=self._SCAN_JUNK,
-                                      media_exts=self.MEDIA_EXTS,
-                                      video_exts=self.VIDEO_EXTS,
-                                      audio_exts=self.AUDIO_EXTS)
+            if "place" not in state:
+                state["place"] = whole_listing.place(root)
+                state["errors"] = []
+                state["walker"] = os.walk(root, onerror=state["errors"].append)
+            result = library.walk_slice(state, junk=self._SCAN_JUNK,
+                                        media_exts=self.MEDIA_EXTS,
+                                        video_exts=self.VIDEO_EXTS,
+                                        audio_exts=self.AUDIO_EXTS)
+            if result[0]:
+                _look_whole(root, state, cached)
+            return result
 
         def done(result):
             if token != getattr(self, "_local_scan_token", 0):
@@ -263,7 +298,18 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             collections = state["collections"]
             movies = state["movies"]
             extras = state["extras"]
-            if not finished:
+            away = finished and not state.get("whole", True)
+            if away and (state.get("gone") or cached is None and not state["files"]):
+                self._local_scan_over(root, state, quiet)
+                if not drilled:
+                    self._local_gone_shown = True
+                    self._local_series_index, self._local_collection_index = {}, {}
+                    self._local_extras_index, self._local_movies_rows = {}, []
+                    self._local_lib_shown = None
+                    self._render_rows([], "rec", tr("local_gone" if state.get("missing")
+                                                    else "local_empty"))
+                return
+            if not finished or away:
                 # Mid-walk: render the UNION of the cached view and what the
                 # walk has found so far. Rows the walk hasn't re-reached yet
                 # stay (no vanishing), new files appear as they are found,
@@ -323,6 +369,11 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     # Drilled in: the list is not ours to touch, but the
                     # progress note still is.
                     self._busy_say(self._local_scan_note(state))
+                if away:
+                    # Its drive went away: what was known of it stays, here
+                    # and in the cache, and it is looked for again.
+                    self._local_scan_over(root, state, quiet)
+                    return
                 if not quiet:
                     self._show_busy(self._local_scan_note(state), kind="folder")
                 # Persist the merged partial view every ~15 s, so quitting
@@ -331,8 +382,13 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 now = time.monotonic()
                 if now - getattr(self, "_local_cache_saved", 0.0) > 15.0:
                     self._local_cache_saved = now
-                    self._save_library_cache(root, series, movies,
-                                             collections, extras)
+                    kept = self._library_cache().get(root) or {}
+                    self._local_scan_mount = str(kept.get("mount") or "")
+                    # The films as walked, not as shown: those have posters
+                    # written into them.
+                    self._save_library_cache(
+                        root, ms, _merged([m for m in kept.get("movies") or [] if isinstance(m, dict)],
+                                          movies, lambda r: r.get("_key")), mc, mx)
                 self._local_scan_step(root, state, token, cached)
                 return
             self._local_pulse_stop()
@@ -356,7 +412,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             self._local_show_art = state.get("showart", {})
             self._local_file_nfo = state.get("filenfo", {})
             self._local_show_nfo = state.get("shownfo", {})
+            at = state.get("place")
+            self._local_scan_mount = at.mount if at is not None else ""
             self._save_library_cache(root, series, movies, collections, extras)
+            was_gone, self._local_gone_shown = getattr(self, "_local_gone_shown", False), False
             self._local_series_index = series
             self._local_collection_index = collections
             self._local_extras_index = extras
@@ -367,7 +426,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                        time.monotonic() - state.get("t0", time.monotonic()))
             if drilled:
                 return     # drilled in: the fresh index serves the way back
-            if cached is not None \
+            if cached is not None and not was_gone \
                     and cached.get("series") == series \
                     and cached.get("collections") == collections \
                     and cached.get("movies") == movies \
@@ -395,6 +454,22 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     self._render_rows([], "rec", tr("local_empty"))
 
         run_async(self.pool, job, done, fail)
+
+    def _local_scan_over(self, root: str, state: dict, quiet: bool) -> None:
+        """A walk that did not see *root* whole is over: nothing of it kept,
+        and the folder looked for again in a moment."""
+        self._local_pulse_stop()
+        self._local_scan_active = False
+        self._local_scan_state = None
+        if not quiet:
+            self._hide_busy()
+        log.info("library scan %s: the folder is away - what was known of it is kept", root)
+        ended = getattr(self, "_lw_walk_ended", None)
+        if callable(ended):
+            ended()
+        again = getattr(self, "_lw_look_again", None)
+        if callable(again):
+            again()
 
     def _album_rows(self) -> list[dict]:
         """Music as ONE shelf per top-level folder that holds it - a row
@@ -904,6 +979,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                                                  {}) or {}).items()},
                  "covers": dict(getattr(self, "_local_cover_index", {})
                                 or {}),
+                 # Where it was mounted as it was seen whole.
+                 "mount": str(getattr(self, "_local_scan_mount", "") or ""),
                  # The pictures beside its videos (#67): paths under the
                  # person's own folder, as the walk found them.
                  "art": {"files": dict(getattr(self, "_local_file_art", None)

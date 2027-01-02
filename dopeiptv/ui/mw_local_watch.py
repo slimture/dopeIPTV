@@ -45,6 +45,8 @@ from .mw_local import ADD_ROWS
 
 #: How often the light re-walk looks whether it is due.
 POLL_TICK_MS = 30_000
+#: A library whose drive is away is looked for this often while it shows.
+AWAY_MS = 15_000
 
 
 def _remote_drives() -> list[str]:
@@ -80,6 +82,7 @@ class _LocalWatchMixin:
     _lw_state: lw.Refresh | None = None
     _lw_timer: QTimer | None = None
     _lw_poll: QTimer | None = None
+    _lw_away: QTimer | None = None
     _lw_last = 0.0
     _lw_cost = 0.0
     _lw_quiet = None
@@ -424,6 +427,28 @@ class _LocalWatchMixin:
         self._local_scan_done = done
         self._load_local_library(root, show_cache=False, quiet=True)
 
+    def _lw_look_again(self) -> None:
+        """The library's drive is away: read again in ``AWAY_MS``, and so on
+        while it shows - a folder that is not there costs one look."""
+        if self._lw_down:
+            return
+        if self._lw_away is None:
+            t = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(AWAY_MS)
+            t.timeout.connect(self._lw_away_due)
+            self._lw_away = t
+        self._lw_away.start()
+
+    def _lw_away_due(self) -> None:
+        target = self._lw_target
+        if target is None or target[0] != "library" or target != self._lw_what():
+            return                      # its next visit reads it
+        if self._lw_busy() or not self._lw_on_screen():
+            self._lw_look_again()
+        else:
+            self._lw_reread_library(target[1])
+
     def _local_walk_done(self, root: str, dirs: list[str], cost: float) -> None:
         """mw_local: the library's walk of *root* ended, through *dirs*."""
         key = os.path.normpath(root)
@@ -442,7 +467,7 @@ class _LocalWatchMixin:
     def _lw_shutdown(self) -> None:
         """The window closes: nothing watched, the watcher's thread ended."""
         self._lw_down = True
-        for t in (self._lw_timer, self._lw_poll):
+        for t in (self._lw_timer, self._lw_poll, self._lw_away):
             if t is not None:
                 t.stop()
         self._lw_cancel_quiet()
