@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -172,9 +173,22 @@ def _crop(text: str) -> str:
     return ",".join(str(int(p)) for p in parts)
 
 
+def _only_an_output(name: str) -> bool:
+    """Whether ALSA reads *name* as the name of an output and nothing more.
+    ``file:'|sh ...'`` starts a program, ``file:`` and ``tee:`` write a file,
+    and a quote ends the sound server's DEVICE='...' (player/src/audio/
+    alsa.rs), where another computer's server could follow - and a script
+    from somebody else may set this."""
+    plugin, _, rest = name.partition(":")
+    return not re.search(r"""["'\\|{}/<>]""", name) and (
+        plugin == "pulse" or (plugin.strip().lower() not in ("file", "tee") and ":" not in rest))
+
+
 def _output(text: str) -> str:
     text = text.removeprefix("alsa/")
-    if not text.isprintable() or len(text) > 255 or len(text.encode()) > 255:
+    if not text.isprintable() or len(text) > 255 or len(text.encode(errors="replace")) > 255:
+        raise _Must("own_must_output")
+    if sys.platform not in ("win32", "darwin") and not _only_an_output(text):
         raise _Must("own_must_output")
     return text
 

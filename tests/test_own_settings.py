@@ -269,3 +269,30 @@ def test_a_hand_on_the_control_wins_where_it_is_put_to_the_apps_own_value(ours):
     player.let_go("speed")                          # nothing of theirs there
     player.open("")
     assert given[-2:] == [("sharpen", "1"), ("open", "")]
+
+
+@pytest.mark.parametrize("name", [
+    "file:'|touch /tmp/x',raw", "alsa/file:'|touch /tmp/x',raw", "file:out.raw,raw", "FILE:out.raw", "tee:default,out.raw,raw",
+    "plug:'file:out.raw'", "plug:file:out.raw", 'plug:"tee:default,x"', "hw:0|x", "{type file}", "/tmp/x", "oss:/dev/dsp",
+    "pulse:x',SERVER='tcp:example.org", "pulse:x\\",
+])
+def test_a_sound_output_is_a_name_and_starts_nothing(monkeypatch, name):
+    """ALSA's own way to say that the sound goes to a program or a file: a
+    script from somebody else could start any program with it."""
+    monkeypatch.setattr(own.sys, "platform", "linux")
+    with pytest.raises(ValueError):
+        own.checked("audio-output", name)
+    assert own.parse(f"audio-output = {name}").of(None) == {}
+
+
+@pytest.mark.parametrize("platform, name", [
+    *(("linux", n) for n in ("default", "pulse", "pipewire", "hw:0,3", "plughw:CARD=PCH,DEV=0", "hdmi:CARD=NVidia,DEV=1",
+                             "sysdefault:CARD=Generic_1", "surround51:CARD=PCH,DEV=0", "plug:dmix", "my equalizer",
+                             "iec958:CARD=PCH,DEV=0,AES0=6", "pulse:alsa_output.pci-0000_00_1f.3.analog-stereo",
+                             "pulse:bluez_output.AA:BB:CC:DD:EE:FF.1")),
+    ("win32", "{0.0.0.00000000}.{b3f8fa53-0004-438e-9003-51a46e139bfc}"),
+    ("darwin", "AppleUSBAudioEngine:Maker:A/B Thing:1120000:1"),
+])
+def test_every_real_sound_output_is_still_taken(monkeypatch, platform, name):
+    monkeypatch.setattr(own.sys, "platform", platform)
+    assert own.checked("audio-output", name) == ("audio-output", name)
