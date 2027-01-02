@@ -1135,7 +1135,7 @@ class _RecordingMixin(_TimeshiftMixin):
             idx = self._choice_dialog(
                 tr("rec_wins_title"), self._rec_win_words(j),
                 [(tr("rec_wins_now"), "primary"), (tr("rec_wins_keep"), "normal")],
-                until=until, stay=lambda: (j.get("status") == "scheduled"
+                until=until, stay=lambda: (j.get("status") == "scheduled" and "_wins_at" in j
                                            and "_way_made" not in j and not j.get("_win_over")))
         finally:
             j.pop("_win_asking", None)

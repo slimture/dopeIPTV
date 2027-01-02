@@ -709,3 +709,111 @@ def test_a_counting_error_holds_the_job_until_a_successful_check(app, tmp_path, 
         assert not spawned and job["status"] == "scheduled" and job["_held"]
     rec.tick()
     assert spawned == ["News"]
+
+
+# -- the countdown is this start's, in this window ------------------------------------------
+
+def _again(tmp_path):
+    """The app started anew on the same settings, another channel playing."""
+    s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    rec = RecordingManager(s)
+    rec._timer.stop()
+    rec.recorder = lambda: ("ffmpeg", "/bin/true")
+    spawned: list[str] = []
+    rec._spawn = lambda j: (spawned.append(j["title"]), j.update(status="recording", proc=None))
+    w = Window(rec)
+    rec.may_open = w._rec_may_open
+    w.plays(A7, 7)
+    w.client.max_connections = 1
+    return w, rec, spawned
+
+
+def test_the_app_started_anew_within_a_countdown_asks_anew(app, tmp_path):
+    """The old deadline was kept with the job: the next start stopped what
+    played at once, unasked - and one closed with its question open waited
+    for that question's answer until the programme was over."""
+    from dopeiptv.ui.mw_recording import REC_WINS_S
+    w, rec, _spawned, job = _full(tmp_path)
+    w._choice_dialog = lambda *a, **k: rec.shutdown()       # closed while it asks
+    w._rec_win_ask(job["id"])
+    kept = rec.settings.value("recording_jobs")
+    assert "Film" in kept and "_win" not in kept and "_way_made" not in kept
+    w2, rec2, spawned = _again(tmp_path)
+    rec2.tick()
+    film = rec2.jobs[0]
+    assert w2.player.stops == 0 and not spawned
+    assert abs(film["_wins_at"] - (time.time() + REC_WINS_S)) < 2
+    film["_wins_at"] = time.time() - 1
+    rec2.tick()
+    assert w2.player.stops == 1 and spawned == ["Film"]
+
+
+def test_a_list_an_older_version_wrote_with_a_countdown_is_read_without_it(app, tmp_path):
+    import json
+    _w, rec, _spawned, job = _full(tmp_path)
+    rec.settings.setValue("recording_jobs", json.dumps([{
+        **rec._saved(job), "_wins_at": time.time() - 60, "_win_asking": True,
+        "_way_made": 1.0, "_win_over": True}]))
+    rec.settings.sync()
+    w2, rec2, _ = _again(tmp_path)
+    rec2.tick()
+    assert w2.player.stops == 0 and rec2.jobs[0]["_wins_at"] > time.time()
+    assert not {"_win_asking", "_way_made", "_win_over"} & set(rec2.jobs[0])
+
+
+def test_put_off_during_its_countdown_it_counts_down_anew_at_its_new_time(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    asked: list[bool] = []
+
+    def put_off(*_a, stay, **_k):
+        asked.append(stay())
+        rec.update_job_times(job["id"], time.time() + H, time.time() + 2 * H)
+        asked.append(stay())
+    w._choice_dialog = put_off
+    w._rec_win_ask(job["id"])
+    assert asked == [True, False], "its question closes with it"
+    assert not [k for k in job if k.startswith(("_win", "_way"))]
+    job["start"] = time.time() - 1                      # an hour on
+    rec.tick()
+    assert w.player.stops == 0 and not spawned and job["_wins_at"] > time.time() + 20
+
+
+def test_another_stop_time_leaves_a_running_countdown_as_it_is(app, tmp_path):
+    w, rec, spawned, job = _full(tmp_path)
+    at = job["_wins_at"]
+    rec.update_job_times(job["id"], job["start"], job["stop"] + 600)
+    rec.tick()
+    assert job["_wins_at"] == at and w.player.stops == 0 and not spawned
+
+
+def test_a_countdown_goes_on_through_a_save_and_the_other_recorders_edits(app, tmp_path):
+    """The window beside a `dopeiptv --server` on one list: a job added, a
+    later stop set there - the countdown stays; put off there, it is gone."""
+    from dopeiptv.core import rec_claims as rc
+    w, rec, _spawned = _setup(tmp_path)
+    folder = str(tmp_path / "claims")
+    path = rec.settings.fileName()
+    window = RecordingManager(QSettings(path, QSettings.Format.IniFormat),
+                              claims=rc.Claims(folder, rc.WINDOW))
+    server = RecordingManager(QSettings(path, QSettings.Format.IniFormat),
+                              claims=rc.Claims(folder, rc.SERVER))
+    for r in (window, server):
+        r._timer.stop()
+    window._spawn = server._spawn = lambda j: None
+    w.rec, window.may_open = window, w._rec_may_open
+    w.plays(A7, 7)
+    w.client.max_connections = 1
+    job = _due(window, "Film", A8, 8)
+    _start_now(window, job)
+    at = job["_wins_at"]
+    _due(window, "Later", A8, 9)
+    server.refresh_shared()
+    theirs = next(j for j in server.jobs if j["id"] == job["id"])
+    assert "_wins_at" not in theirs
+    for late in (False, True):
+        theirs.pop("_elsewhere", None)              # as one the server may edit
+        server.update_job_times(job["id"], time.time() + H if late else job["start"],
+                                time.time() + 2 * H)
+        window.refresh_shared()
+        assert job["stop"] == theirs["stop"]
+        assert job.get("_wins_at") == (None if late else at)

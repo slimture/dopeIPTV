@@ -445,13 +445,20 @@ def is_hidden(video_path: str) -> bool:
 SCRAMBLED = "the box cannot decrypt this channel"
 
 
+#: A recording about to stop what plays (ui/mw_recording._rec_win): its
+#: deadline, its question and their answers - of this start, in this window.
+_COUNTDOWN = ("_wins_at", "_win_asking", "_win_now", "_win_over", "_win_tell", "_way_made",
+              "_win_shared_at", "_win_unknown")
+#: What else a job due now has of the start it was about to make.
+_THIS_START = (*_COUNTDOWN, "_go_ahead", "_opening", "_retry_at", "_retry_why", "_tries",
+               "_hsw_wait", "_hsw_idle_since", "_buffer_over")
 #: What a job keeps only while this process runs - never in the settings.
 _TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead", "_feed", "_classic",
               "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_stopping", "_validating", "_ending",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
-              "_hsw_wait", "_hsw_idle_since", "_win_shared_at", "_win_unknown",
+              "_hsw_wait", "_hsw_idle_since", *_COUNTDOWN,
               "_retry_at", "_retry_why", "_tries", "_began", "_buffer_over")
 #: What a later edit of a scheduled job changes (``edited`` says when).
 _EDITABLE = ("start", "stop", "title", "folder", "prog_start", "prog_stop", "url",
@@ -1046,6 +1053,7 @@ class RecordingManager(QObject):
                         if k in s:
                             j[k] = s[k]
                     j.pop("_held", None)
+                    self._put_off(j)
                     changed = True
                 changed = self._carried_in(j, s) or changed
                 out.append(self._saved(j))
@@ -1516,6 +1524,15 @@ class RecordingManager(QObject):
         self.jobs_changed.emit()
         return job
 
+    @staticmethod
+    def _put_off(j: dict) -> None:
+        """Job *j*, whose times changed: put off to a later start, nothing is
+        left of the one it was about to make - a deadline gone by would stop
+        what plays then without a question. One still due goes on as it is."""
+        if j["start"] > time.time():
+            for k in _THIS_START:
+                j.pop(k, None)
+
     def update_job_times(self, job_id: str, start_ts: float,
                          stop_ts: float | None,
                          extra: dict | None = None) -> None:
@@ -1528,6 +1545,7 @@ class RecordingManager(QObject):
                 j["edited"] = time.time()   # the newer edit wins (_merge)
                 j.pop("_held", None)        # looked at again when it is due
                 j.pop("_held_why", None)
+                self._put_off(j)
                 for k, v in (extra or {}).items():
                     if k not in ("id", "url", "start", "stop", "status",
                                  "path", "proc", "recorder"):
