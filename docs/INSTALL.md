@@ -204,7 +204,7 @@ one: [PACKAGING.md](PACKAGING.md).
 | ALSA's library (`libasound`), on Linux | sound, through PipeWire or PulseAudio where they run | ✅ |
 | PulseAudio's library (`libpulse`; PipeWire's too), on Linux | the sound outputs' names, and sound sent untouched to an amplifier | ⬜ |
 | Vulkan with video decoding, or VA-API (`libva`, `libva-drm` and the card's driver), on Linux | hardware decoding | ⬜ |
-| `yt-dlp` | YouTube, Twitch and similar sites (the app can download the official build into your data folder) | ⬜ |
+| `yt-dlp` | YouTube, Twitch and similar sites (the released packages can download the official build into your data folder; a build from source uses the system's) | ⬜ |
 | `pysdl2` | game controllers in TV mode (on Linux, pads are also read without it) | ⬜ |
 
 The Python packages (`PyQt6`, `requests` and,

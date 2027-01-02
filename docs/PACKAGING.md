@@ -44,6 +44,15 @@ Debian 12 has PyQt6 6.4, which is too old.
 | YouTube, Twitch and similar sites | `yt-dlp` | `yt-dlp` | `yt-dlp` |
 | Game controllers in TV mode | `python-pysdl2` (AUR) | `python3-sdl2` | |
 
+Two things the project's own packages have and a build from source does not:
+
+- **yt-dlp by itself.** The app downloads only the release its build names,
+  and a build from source names none: YouTube and Twitch need the
+  distribution's `yt-dlp` there. The app finds it, also when it is installed
+  later; nothing is built again.
+- **A key for TMDB** (posters and plots). The person can enter one of their
+  own in the app's settings.
+
 ## To build
 
 | What | Arch | Debian / Ubuntu | Fedora |
