@@ -92,11 +92,11 @@ def test_cast_opening_and_cast_in_progress():
 
 def test_server_reservations_and_shared_accounts():
     w = Window()
-    w._home = NS(served=lambda: [{"id": "alias"}], restream=NS(in_use=lambda pid: 0))
+    w._home = NS(served=lambda: [{"id": "alias"}], restream=NS(in_use=lambda pid, wait=True: 0))
     assert not available(w, "target")
     assert available(w, "other")
     w._home.served = lambda: []
-    w._home.restream.in_use = lambda pid: int(pid == "alias")
+    w._home.restream.in_use = lambda pid, wait=True: int(pid == "alias")
     assert not available(w, "target")
     w._home = None
     w._home_stopping = NS(is_alive=lambda: True)

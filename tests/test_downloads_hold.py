@@ -186,7 +186,7 @@ def test_the_pills_trust_the_folders_read_and_the_file_is_looked_at_as_it_plays(
 
 def _serving(w: W, n: list[int]) -> None:
     """Server mode in this window holds n[0] connections to the account."""
-    w._home = SimpleNamespace(restream=SimpleNamespace(in_use=lambda _pid: n[0]))
+    w._home = SimpleNamespace(restream=SimpleNamespace(in_use=lambda _pid, wait=True: n[0]))
 
 
 def test_a_download_waits_for_a_channel_a_device_watches_through_server_mode(tmp_path):

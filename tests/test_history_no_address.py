@@ -34,6 +34,7 @@ def _host(**more):
         play_live_channel=lambda it: played.append(f"live/{it['stream_id']}.ts"),
         _chno_rows=lambda rows: rows)
     host._history_address = lambda it: MainWindow._history_address(host, it)
+    host._continue_address = lambda it: MainWindow._continue_address(host, it)
     host._play_continue_episode = lambda it, external=False: MainWindow._play_continue_episode(
         host, it, external=external)
     host.__dict__.update(more)

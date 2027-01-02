@@ -130,6 +130,7 @@ def test_a_continue_watching_episode_in_its_own_window(launched, answer):
     host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, series_ctx=None,
                            client=SimpleNamespace(episode_url=lambda i, ext: "http://p/1.mkv"),
                            _item_key=lambda ep: "1",
+                           _continue_address=lambda it: "http://p/1.mkv",
                            _vpn_guard_blocks=lambda url: False,
                            _hsw_external=lambda *a, **k: True)
     MainWindow._play_continue_episode(host, {"id": 1, "name": "E1", "_series_ctx": {}},

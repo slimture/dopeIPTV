@@ -77,9 +77,12 @@ TOTAL_S = 1.8
 #: window says who the home server plays for (ui/mw_serving, core/file_watch).
 #: 443 once sync kept a list of the devices (core/sync_devices); 683 in all on
 #: 3.15 with those. 444 once what plays keeps to its source after a switch
-#: (ui/playing_source).
-MODULES = 685
-OWN_MODULES = 444
+#: (ui/playing_source). 447 after the whole app was read through: gzip read
+#: in time with its size (core/gunzip), a hidden recording's list
+#: (core/rec_hide) and a folder read whole or not at all (core/whole_listing),
+#: three small ones; 687 in all on 3.15.
+MODULES = 688
+OWN_MODULES = 447
 
 _CHILD = r"""
 import os, sys, time
