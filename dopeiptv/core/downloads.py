@@ -2116,6 +2116,13 @@ class Downloads:
         if not result.ok and result.why == rec_mp4.STOPPED:
             raise _Stopped("close")
         self._keep_whole(job, result.path)
+        # Cancelled, paused or private viewing begun while it was made an
+        # MP4: not one of the downloads, and no poster asked for. Nothing
+        # more is read of the film, so a connection given up does not stop it.
+        if self._halt in ("cancel", "pause", "private"):
+            raise _Stopped(self._halt)
+        if privacy.private():
+            raise _Stopped("private")
         if not result.ok:
             log.info("downloads: %s kept as .ts (%s)", for_log(job.title), result.why)
         try:

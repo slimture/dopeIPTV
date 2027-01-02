@@ -144,3 +144,52 @@ def test_an_hls_film_through_the_bridge_into_an_mp4(hls, tmp_path, monkeypatch):
     assert sum(p.endswith(".ts") for p in srv.seen) >= 3
     text = open(item.path + dl.SIDECAR, encoding="utf-8").read()
     assert "alice" not in text and "s3cr3tpass" not in text and "://" not in text
+
+
+@pytest.mark.parametrize("what", ["cancel", "pause", "private"])
+def test_stopped_while_it_was_saved_as_mp4(tmp_path, monkeypatch, what):
+    """Cancelled then, the film was among the downloads all the same; paused
+    or with private viewing on, its poster was asked for."""
+    from dopeiptv.core import rec_mp4
+    fetched: list = []
+    asked: list = []
+    m = dl.Downloads(Settings({dl.DIR_KEY: str(tmp_path / "Downloads")}),
+                     resolve=lambda _j: ("http://127.0.0.1:1/x.m3u8", None),
+                     picture=lambda a: asked.append(a), gated=False, free=lambda _p: 10 ** 13)
+    job = m.add("movie", "a1b2c3d4", "77", title="Film", poster="http://p.example/x.jpg")
+
+    def fetch(j, _url, _src):
+        fetched.append(j.id)
+        part = m._part_for(j)
+        with open(part, "wb") as fh:
+            fh.write(b"G" * 1000)
+        return m._as_mp4(j, part)
+
+    def remux(src, *_a, **_k):
+        if what == "cancel":
+            m.cancel(job.id)
+        elif what == "pause":
+            m.pause(job.id)
+        else:
+            privacy.set_private(True)
+            m.private_on()
+        out = src[:-3] + ".mp4"
+        os.rename(src, out)
+        return rec_mp4.Result(True, out)
+    monkeypatch.setattr(m, "_fetch", fetch)
+    monkeypatch.setattr(rec_mp4, "remux", remux)
+
+    def files():
+        return [f for _r, _d, fs in os.walk(tmp_path / "Downloads") for f in fs]
+    m._work(m._next())
+    assert asked == [] and m.items() == [] and m.take_events() == []
+    if what == "cancel":
+        assert m.jobs() == [] and files() == []
+        return
+    assert [j.state for j in m.jobs()] == [dl.PAUSED if what == "pause" else dl.WAITING]
+    privacy.set_private(False)
+    if what == "pause":
+        m.resume(job.id)
+    m._work(m._next())
+    assert [i.title for i in m.items()] == ["Film"] and fetched == [job.id]
+    assert len(asked) == 1 and "Film.mp4" in files()
