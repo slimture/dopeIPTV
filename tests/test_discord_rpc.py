@@ -345,3 +345,41 @@ def test_a_windows_pipe_served_from_another_session_is_left_alone():
     assert rpc.pipe_is_ours(7, _kernel32(2, 1)) is False             # another login session
     assert rpc.pipe_is_ours(7, _kernel32(1, 1, ok=False)) is None    # Windows does not say
     assert rpc.pipe_is_ours(7, object()) is None                     # nor does this: as before
+
+
+def test_windows_says_what_waits_in_a_pipe_and_when_it_is_gone():
+    class K32:
+        def __init__(self, ok, waiting):
+            def peek(_handle, _buf, _size, _read, there, _left):
+                there._obj.value = waiting
+                return ok
+            self.PeekNamedPipe = peek
+    assert rpc.pipe_waiting(7, K32(1, 12)) == 12
+    assert rpc.pipe_waiting(7, K32(1, 0)) == 0
+    assert rpc.pipe_waiting(7, K32(0, 0)) == -1
+    assert rpc.pipe_waiting(7, object()) is None
+
+
+def test_a_windows_pipe_neither_waits_for_ever_nor_outlives_discord(monkeypatch, tmp_path):
+    """Discord restarted: its status was gone until another channel was
+    picked; and one that never answered held the thread for good."""
+    (tmp_path / "pipe").write_bytes(b"answer")
+    waiting: list = [0, 0, 6]
+    monkeypatch.setattr(rpc, "pipe_waiting", lambda _h: waiting.pop(0) if len(waiting) > 1 else waiting[0])
+    pipe = rpc._WinPipe(str(tmp_path / "pipe"))
+    try:
+        assert pipe.recv(6) == b"answer"            # came after a moment
+        presence = rpc.Presence("1")
+        presence._pipe = pipe
+        assert presence._still_there()
+        waiting[:] = [-1]
+        assert not presence._still_there() and pipe.recv(8) == b""
+        waiting[:] = [0]
+        assert presence._still_there()
+        monkeypatch.setattr(rpc, "IO_TIMEOUT_S", 0.05)
+        with pytest.raises(OSError):
+            pipe.recv(8)
+        waiting[:] = [None]                         # Windows cannot be asked: as before
+        assert presence._still_there()
+    finally:
+        pipe.close()

@@ -170,6 +170,27 @@ def pipe_is_ours(handle: int, kernel32: Any = None) -> bool | None:
         return None
 
 
+def pipe_waiting(handle: int, kernel32: Any = None) -> int | None:
+    """Windows: the bytes waiting in the pipe *handle*, without taking them
+    or waiting for any; -1 when the other end is gone, None when Windows
+    cannot be asked."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = kernel32 if kernel32 is not None else ctypes.WinDLL(  # type: ignore[attr-defined]
+            "kernel32", use_last_error=True)
+        k32.PeekNamedPipe.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                                      ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD),
+                                      ctypes.POINTER(wintypes.DWORD)]
+        k32.PeekNamedPipe.restype = wintypes.BOOL
+        there = wintypes.DWORD(0)
+        if not k32.PeekNamedPipe(wintypes.HANDLE(handle), None, 0, None, ctypes.byref(there), None):
+            return -1
+        return int(there.value)
+    except Exception:
+        return None
+
+
 _left: set[str] = set()
 
 
@@ -291,9 +312,11 @@ class _UnixPipe:
 class _WinPipe:
     def __init__(self, path: str) -> None:
         self.fh = open(path, "r+b", buffering=0)     # kept open: the pipe
+        self.handle = -1
         try:
             import msvcrt
-            ours = pipe_is_ours(msvcrt.get_osfhandle(self.fh.fileno()))  # type: ignore[attr-defined]
+            self.handle = msvcrt.get_osfhandle(self.fh.fileno())  # type: ignore[attr-defined]
+            ours = pipe_is_ours(self.handle)
         except (ImportError, OSError, ValueError):
             ours = None
         if ours is False:
@@ -304,7 +327,20 @@ class _WinPipe:
         self.fh.write(data)
 
     def recv(self, n: int) -> bytes:
+        # A read of a pipe waits for ever: only what is there is read.
+        until = time.monotonic() + IO_TIMEOUT_S
+        while (there := pipe_waiting(self.handle)) == 0:
+            if time.monotonic() >= until:
+                raise TimeoutError("Discord did not answer")
+            time.sleep(0.02)
+        if there is not None and there < 0:
+            return b""
         return self.fh.read(n) or b""
+
+    def alive(self) -> bool:
+        """As _UnixPipe's; yes where Windows cannot be asked."""
+        there = pipe_waiting(self.handle)
+        return there is None or there >= 0
 
     def close(self) -> None:
         try:
