@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
-from . import agent_fallback, own_convert, rec_mp4, rec_target
+from . import agent_fallback, own_convert, rec_hide, rec_mp4, rec_target
 from .connections import StreamReader
 from .disk_look import DiskLook
 from .log import log
@@ -215,9 +215,6 @@ INFO_MAX = 256 * 1024
 INFO_WRITE_MAX = 64 * 1024
 INFO_TITLE_MAX, INFO_DESC_MAX, INFO_CHANNEL_MAX, INFO_ICON_MAX = 500, 8000, 200, 4096
 _INFO_START_MAX = 1e11
-#: One change of a sidecar at a time in this process: each reads what is
-#: there and writes the whole anew.
-_INFO_LOCK = threading.RLock()
 #: A recording's episode as the guide said it (core/series_rules.episode_key:
 #: "2:5", ":12", "2:5:1"), kept with the programme's title in its sidecar -
 #: what a series rule's "only new episodes" looks for on the disk.
@@ -508,8 +505,8 @@ def read_info(video_path: str) -> dict:
 
 def is_hidden(video_path: str) -> bool:
     """Whether recording *video_path* is hidden from the home server's
-    devices (its sidecar's ``hidden``)."""
-    return read_info(video_path).get("hidden") is True
+    devices (its sidecar's ``hidden``), or about to be (core/rec_hide.py)."""
+    return rec_hide.hiding(video_path) or read_info(video_path).get("hidden") is True
 
 
 #: Why a recording from a box failed when what came is encrypted: the box
@@ -590,6 +587,9 @@ class RecordingManager(QObject):
     #: (old path, new path) A recording saved as MP4: what is kept under its
     #: path goes with it.
     file_moved = pyqtSignal(str, str)
+    # (the paths that could not be changed) - what hide_later was given is written
+    hides_done = pyqtSignal(list)
+    _hides: rec_hide.Hides | None = None
     #: Recordings a series rule's retention deleted (their paths).
     files_removed = pyqtSignal(list)
     # (from the retention's thread) the rule, the files it deleted.
@@ -777,6 +777,7 @@ class RecordingManager(QObject):
                     except OSError:
                         continue
                     info = self._scrubbed_info(p)
+                    hidden = self._hides.wanted(p) if self._hides is not None else None
                     out.append({
                         "name": info.get("title") or os.path.splitext(n)[0],
                         "_path": p, "_key": p, "_kind": "recording",
@@ -787,7 +788,7 @@ class RecordingManager(QObject):
                         "_start": info.get("start") or 0,
                         # The person's Keep: a series rule never deletes it.
                         "_keep": info.get("keep") is True,
-                        "_hidden": info.get("hidden") is True,
+                        "_hidden": info.get("hidden") is True if hidden is None else hidden,
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
@@ -886,7 +887,7 @@ class RecordingManager(QObject):
         and while it is hidden the sidecar is changed in one step, never for
         a moment without saying so. When title, description, icon, channel,
         rule, Keep and hidden are all empty the sidecar is removed so the filename is used again."""
-        with _INFO_LOCK:
+        with rec_hide.INFO_LOCK:
             return self._write_info(video_path, title, description, icon, channel, start,
                                     episode, rule, keep, airing, hidden)
 
@@ -999,13 +1000,13 @@ class RecordingManager(QObject):
         put where it goes first, so that it is never there without saying
         that it is hidden (``move_info`` comes after). Nothing for one that
         stays where it is."""
-        if is_hidden(old_video) and os.path.abspath(old_video) != os.path.abspath(new_video):
+        if read_info(old_video).get("hidden") and os.path.abspath(old_video) != os.path.abspath(new_video):
             shutil.copyfile(self.info_path(old_video), self.info_path(new_video))
 
     def info_back(self, old_video: str, new_video: str) -> None:
         """The recording was not renamed or moved after all: what
         ``info_ahead`` put where it was to go is taken away."""
-        if (is_hidden(old_video) and os.path.exists(old_video)
+        if (read_info(old_video).get("hidden") and os.path.exists(old_video)
                 and not os.path.exists(new_video)):
             try:
                 os.remove(self.info_path(new_video))
@@ -1991,6 +1992,8 @@ class RecordingManager(QObject):
             if (j.get("path") and j["status"] not in ("recording", "scheduled")
                     and _same_file(str(j["path"])) == was):
                 j["path"], changed = new, True
+        if self._hides is not None:
+            self._hides.moved(old, new)
         if changed:
             self.jobs_changed.emit()
 
@@ -2418,6 +2421,8 @@ class RecordingManager(QObject):
         watched marks are the caller's (a profile's own, or every
         profile's). OSError as remove_files."""
         self.remove_files(path)
+        if self._hides is not None:
+            self._hides.dropped(path)
         self._forget_file(path)
 
     def _forget_file(self, path: str) -> None:
@@ -2436,11 +2441,41 @@ class RecordingManager(QObject):
         one but an admin's (services/server_rec.py) - or shown to them
         again: its sidecar's ``hidden``. Whether it was kept: a folder that
         cannot be written keeps nothing."""
-        written = self.write_info(path, None, None, hidden=bool(hidden))
+        if self._hides is not None:
+            self._hides.dropped(path)       # this is the last word on it
+        written = self._set_hidden(path, bool(hidden))
         if hidden:
             from . import library_kept
             library_kept.forget_all()       # a shared folder's kept list may name it
-        return written and is_hidden(path) is bool(hidden)
+        return written
+
+    def _set_hidden(self, path: str, hidden: bool) -> bool:
+        return (self.write_info(path, None, None, hidden=hidden)
+                and (self.read_info(path).get("hidden") is True) is hidden)
+
+    def hide_later(self, paths: list[str], hidden: bool) -> None:
+        """(window's thread) ``set_hidden`` of many, off this thread and in
+        order (core/rec_hide.py). ``hides_done`` says when they are written;
+        who hears it tells the home server and then calls ``hides_told``."""
+        if self._hides is None:
+            self._hides = rec_hide.Hides(self._set_hidden, self._hides_written)
+        self._hides.add(paths, hidden)
+
+    def _hides_written(self, failed: list[str]) -> None:
+        """(the worker's thread)"""
+        from . import library_kept
+        library_kept.forget_all()           # once, and not for each of them
+        self.hides_done.emit(failed)
+
+    def hides_told(self) -> None:
+        if self._hides is not None:
+            self._hides.settled()
+
+    def hide_now(self, paths: list[str]) -> None:
+        """Those of *paths* ``hide_later`` has not come to yet written now:
+        before they are renamed or moved."""
+        if self._hides is not None:
+            self._hides.now(paths)
 
     def is_kept(self, path: str) -> bool:
         return self.read_info(path).get("keep") is True
@@ -3473,6 +3508,9 @@ class RecordingManager(QObject):
             log.warning("record: a recording that lost its stream not tried again", exc_info=True)
             return False
 
+    #: How long the app's closing waits for recordings being hidden.
+    HIDES_WAIT_S = 5.0
+
     def shutdown(self, carry: Any = ()) -> None:
         """The app closes: every recording ends. The command after a
         recording runs for them in after_shutdown(), once the player has
@@ -3491,6 +3529,8 @@ class RecordingManager(QObject):
         if self._wake_timer is not None:
             self._wake_timer.stop()
         self._wake_at_close()
+        if self._hides is not None:
+            self._hides.finish(self.HIDES_WAIT_S)
         self._ended_on_quit = [j for j in self.jobs
                                if j["status"] == "recording" or j.get("_ending")]
         # An MP4 not finished yet is done at the next start (rec_mp4's
@@ -3665,7 +3705,7 @@ class RecordingManager(QObject):
     def _note(self, path: str, text: str) -> None:
         """*text* added to recording *path*'s description (its sidecar)."""
         try:
-            with _INFO_LOCK:
+            with rec_hide.INFO_LOCK:
                 desc = str(self.read_info(path).get("description") or "").strip()
                 self.write_info(path, None, f"{desc}\n\n{text}" if desc else text)
         except Exception as e:          # never in a recording's way

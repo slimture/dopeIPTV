@@ -1992,6 +1992,7 @@ class _RecordingMixin(_TimeshiftMixin):
         new_path = free_path(os.path.join(
             os.path.dirname(path),
             name + os.path.splitext(path)[1]), current=path)
+        self.rec.hide_now([path])
         try:
             self.rec.info_ahead(path, new_path)
             os.rename(path, new_path)
@@ -2049,6 +2050,7 @@ class _RecordingMixin(_TimeshiftMixin):
         if not items:
             return
         target = os.path.join(self.rec.directory(), folder)
+        self.rec.hide_now([it["_path"] for it in items])
         try:
             os.makedirs(target, exist_ok=True)
             for it in items:
@@ -2213,20 +2215,26 @@ class _RecordingMixin(_TimeshiftMixin):
     def _rec_set_hidden(self, items: list[dict], on: bool) -> None:
         """The recordings picked hidden from the home server's devices - every
         one but an admin's - or shown to them again (their sidecar's
-        ``hidden``)."""
-        failed = False
-        done: list[str] = []
-        for it in items:
-            path = str(it.get("_path") or "")
-            if path and self.rec.set_hidden(path, on):
-                it["_hidden"] = bool(on)
-                done.append(path)
-            else:
-                failed = True
+        ``hidden``): out of its server's lists at once, written off this
+        thread (core/rec_hide.py), told when it is done (_rec_hides_done)."""
+        found = [it for it in items if it.get("_path")]
+        for it in found:
+            it["_hidden"] = bool(on)            # what the next press turns
+        paths = [str(it["_path"]) for it in found]
+        self.rec.hide_later(paths, bool(on))
         api = self._rec_srv_api()
         if api is not None:
             from ..services.server_rec import hidden_changed
-            hidden_changed(api, done, bool(on))
+            hidden_changed(api, paths, bool(on))
+
+    def _rec_hides_done(self, failed: list) -> None:
+        """The recordings picked are written, but for *failed*: this
+        window's home server reads its folders again, the list shown again."""
+        api = self._rec_srv_api()
+        if api is not None:
+            from ..services.server_rec import hidden_changed
+            hidden_changed(api, [], False)
+        self.rec.hides_told()
         if failed:
             message_box.warning(self, tr("rec_hide"), tr("rec_hide_failed"))
         cur = self.cat_list.currentItem()

@@ -97,6 +97,7 @@ disable_error_code = ["import-untyped"]
 follow_imports = "silent"
 files = [
     "dopeiptv/core/own_words.py",
+    "dopeiptv/core/rec_hide.py",
     "dopeiptv/core/h264_head.py",
     "dopeiptv/core/run_folder.py",
     "dopeiptv/core/own_settings.py",

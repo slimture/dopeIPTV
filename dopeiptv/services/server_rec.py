@@ -669,7 +669,9 @@ class Seen:
         return key not in (None, "") and (source, str(key)) in self.keys
 
     def recording(self, r: "Recording") -> bool:
-        return self.recordings and recording_visible(r.channel, self.all, self.names, r.hidden)
+        from ..core.rec_hide import hiding
+        return self.recordings and recording_visible(r.channel, self.all, self.names,
+                                                     r.hidden or hiding(r.path))
 
 
 def recording_visible(channel: str, admin: bool, names: set[str], hidden: bool) -> bool:
