@@ -119,8 +119,14 @@ class ShownControls:
         """*key* changed behind a control that could not show it (a value
         its list does not have) and was not touched: not its to write."""
         row = self._by_key.get(key)
-        return (row is not None and not _gone(row.control)
-                and self._alone(row) and self._now(row) != row.stored)
+        return self.untouched(key) and row is not None and self._now(row) != row.stored
+
+    def untouched(self, key: str) -> bool:
+        """The person has not changed *key*'s control: what it says - the
+        default, or the nearest it has to a value it does not know - is
+        nobody's choice, and sync would hand it to every computer."""
+        row = self._by_key.get(key)
+        return row is not None and not _gone(row.control) and self._alone(row)
 
     def written(self) -> None:
         """The pages have stored what was changed on them: what each

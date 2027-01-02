@@ -514,6 +514,10 @@ def build_metadata(ctx: SettingsContext) -> None:
     _options = []
     if _bundled:
         _options.append(("tmdb", tr("meta_src_builtin")))
+    elif win.settings.value("metadata_source", "") == "tmdb":
+        # Chosen where there is a key built in (sync, another copy of the
+        # app): shown as it is, never as the person's own key.
+        _options.append(("tmdb", tr("meta_src_builtin")))
     _options.append(("custom", tr("meta_src_own")))
     _options.append(("playlist", tr("meta_src_provider")))
     # Nothing asked of TMDB at all (coverart.OFF).

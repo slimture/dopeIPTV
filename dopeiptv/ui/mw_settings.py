@@ -1654,6 +1654,8 @@ class _SettingsMixin:
                 return False
             if shown is not None and shown.left_alone(key):
                 return False
+            if shown is not None and shown.untouched(key):
+                return True         # as it was: a page only looked at stores nothing
             cur = self.settings.value(key)
             if cur is None or str(cur) != str(value):
                 self.settings.setValue(key, value)

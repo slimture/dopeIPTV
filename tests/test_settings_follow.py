@@ -462,3 +462,59 @@ if s.value(server_library.K_VIDEO_LIMIT) != "6000" or server_dlna.is_on(s):
 print(failed)
 end()
 """, tmp_path)
+
+
+def test_pages_only_looked_at_store_nothing(tmp_path):
+    """Opening a page and closing it stored its defaults - and, where it did
+    not know the value it found, the first in its list: a copy built from
+    source, which has no key for TMDB, made the built-in choice "my own
+    key", and sync took that, without a key, to every other computer."""
+    _child(r"""
+from dopeiptv.core.sync import syncable
+from dopeiptv.i18n import tr
+from dopeiptv.ui import set_content
+set_content.bundled_tmdb_key = lambda: ""       # a copy built from source
+
+
+def every(dialog, shell):
+    from dopeiptv.ui.mw_settings import PAGES
+    for key, *_ in PAGES:
+        page_of(shell, key)
+    settled(dialog)
+
+
+def snap():
+    return {k: str(s.value(k)) for k in s.allKeys() if syncable(k)}
+
+
+def looked_at(what):
+    before = snap()
+    visit("playback", every)
+    if snap() != before:
+        failed.append(f"{what}: {sorted(set(snap().items()) ^ set(before.items()))}")
+
+
+looked_at("nothing stored")
+for key, value in {"metadata_source": "tmdb", "seek_step": "77", "view_density": "huge",
+                   "sub_color": "pink", "ui_scale": "77", "mv_cells": "77", "aspect_mode": "9:16",
+                   "nextup_lead_secs": "77", "sub_mode": "new", "mv_autohide_secs": "99"}.items():
+    s.setValue(key, value)
+looked_at("values of another version")
+
+
+def own_key(dialog, shell):
+    page = page_of(shell, "metadata")
+    box = next(b for b in page.findChildren(QComboBox) if b.findData("custom") >= 0)
+    if box.currentText() != tr("meta_src_builtin"):
+        failed.append(f"shown as {box.currentText()}")
+    box.setCurrentIndex(box.findData("custom"))
+    settled(dialog)
+
+
+visit("metadata", own_key)
+if s.value("metadata_source") != "custom":
+    failed.append("a choice made is not stored")
+for line in failed:
+    print(line)
+end()
+""", tmp_path)
