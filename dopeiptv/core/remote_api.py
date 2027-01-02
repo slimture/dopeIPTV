@@ -37,7 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import home_gate, home_net
+from . import home_gate, home_net, safe_json
 from .log import log
 from .nerd_check import FAIL, OK, WARN, Check
 from .exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin
@@ -274,7 +274,7 @@ def _make_handler(server: RemoteServer) -> type[BaseHTTPRequestHandler]:
                     params.update({k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items() if v})
                 elif raw.strip():
                     try:
-                        body = json.loads(raw)
+                        body = safe_json.loads(raw)
                     except ValueError:
                         return None
                     if not isinstance(body, dict):

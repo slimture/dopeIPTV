@@ -326,6 +326,13 @@ def test_reading_is_get_and_changing_is_post(served, window):
     assert ask(port, "GET", "/etc/passwd")[0] == 404
 
 
+def test_a_body_nested_too_deep_is_answered_as_no_json(served, window):
+    port = served().port
+    for body in (b'{"a": ' + b"[" * 300 + b"]" * 300 + b"}", b'{"a": ' + b"[" * 60000):
+        assert ask(port, "POST", "/api/play", body=body)[0] == 400
+    assert window.calls == []
+
+
 def test_what_a_request_asks_reaches_the_window(served, window):
     port = served().port
     ask(port, "POST", "/api/play", body={"channel": "SVT1 HD"})

@@ -412,6 +412,15 @@ def test_the_calendar_with_the_token(served):
     assert ask(srv.port, "GET", "/calendar.ics")[0] == 403
 
 
+def test_a_body_nested_too_deep_is_answered_as_no_json(served):
+    w = Window()
+    srv = served(w)
+    for body in (b'{"id": ' + b"[" * 300 + b"]" * 300 + b"}", b'{"id": ' + b"[" * 4000):
+        code, _h, _raw = ask(srv.port, "POST", "/r/api/play", body)
+        assert code == 400
+    assert w.calls == []
+
+
 def test_it_listens_on_the_home_network_and_a_taken_port_is_said():
     srv = PhoneServer(0, TOKEN, Window(), page)
     assert srv.host == "0.0.0.0"

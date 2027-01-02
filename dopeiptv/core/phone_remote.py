@@ -55,7 +55,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import home_gate
+from . import home_gate, safe_json
 from .home_gate import SERVER_BURST, SERVER_RATE, RateLimiter, cross_site, this_computer
 from .log import log
 from .remote_api import _Server
@@ -506,7 +506,7 @@ def _make_handler(server: PhoneServer) -> type[BaseHTTPRequestHandler]:
             if not raw.strip():
                 return {}
             try:
-                body = json.loads(raw)
+                body = safe_json.loads(raw)
             except ValueError:
                 return None
             return body if isinstance(body, dict) else None
