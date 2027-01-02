@@ -273,3 +273,40 @@ def test_the_server_s_page_lists_paired_devices_apart_and_removes_one_after_aski
     assert got["asked"][0] == tr("hs_dev_remove_q", name="Living room TV")
     assert got["calls"] == [["api/logins", {"revoke": "d_1"}]]
     assert got["rows"] == 1 and "Living room TV" not in got["after"]
+
+
+def test_names_in_latin_letters_begin_at_the_right_in_a_right_to_left_window():
+    """A device's name and the page's own "dopeIPTV · ..." stood at the far
+    side of their rows in Arabic and Hebrew."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.ui import home_devices, home_tiles
+    app = QApplication.instance() or QApplication([])
+    was = app.layoutDirection()
+    try:
+        app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        tile = home_tiles.Tile("film", "Plex · Jellyfin", "VLC", "Go")
+        head = home_tiles.StatusHead()
+        head.set_state(home_tiles.OK, "dopeIPTV · x", "")
+        for label in (home_devices._plain("iPhone"), tile.title, tile.text, head.title):
+            assert label.text().startswith("\u200f"), label.text()
+        assert head.line.text() == "" and head.accessibleName() == "dopeIPTV · x"
+        app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        assert home_devices._plain("iPhone").text() == "iPhone"
+    finally:
+        app.setLayoutDirection(was)
+
+
+def test_the_tiles_ask_for_no_more_height_than_they_fill():
+    """At every width they asked for the room they need one under another:
+    the page scrolled on into an empty half screen below its last card."""
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.ui.home_tiles import GAP, TILE_MIN, Tile, TileRow
+    _app = QApplication.instance() or QApplication([])
+    row = TileRow([Tile("film", f"Name {i}", "A few words of it", "Go") for i in range(4)])
+    for cols in (2, 4):
+        width = cols * TILE_MIN + (cols - 1) * GAP
+        assert row.minimumSizeHint().height() <= row.heightForWidth(width)
+    assert row.heightForWidth(TILE_MIN) > row.heightForWidth(2 * TILE_MIN + GAP)

@@ -28,6 +28,7 @@ from PyQt6.QtCore import QDate, QLocale, Qt
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..i18n import tr
+from .list_place import line_of
 
 #: How far a device's control line is set in under its name.
 CONTROL_INDENT = 16
@@ -109,7 +110,8 @@ def ask_remove(parent: QWidget | None, dev: Any) -> bool:
 
 
 def _plain(text: str = "", name: str = "") -> QLabel:
-    label = QLabel(text)
+    # A name in Latin letters begins where the row does, right to left too.
+    label = QLabel(line_of([text]))
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     if name:

@@ -115,6 +115,8 @@ class _PathLabel(QLabel):
                 self.text(), Qt.TextElideMode.ElideMiddle, r.width())
             rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
             p.setPen(self.palette().color(self.foregroundRole()))
+            # A path, in any language: read right to left its first "/" went last.
+            p.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
             p.drawText(r, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignAbsolute
                               | (Qt.AlignmentFlag.AlignRight if rtl
                                  else Qt.AlignmentFlag.AlignLeft)), text)
@@ -242,18 +244,15 @@ def card(ctx: SettingsContext, page: Any,
     got_kids.setChecked(str(settings.value(sdl.K_KIDS, "false")) == "true")
     got_kids.setAccessibleName(tr("srv_lib_kids_of", folder=tr("nav_downloads")))
     got_kids.toggled.connect(lambda _on: soon())
-    both = QWidget()
-    line = QHBoxLayout(both)
-    line.setContentsMargins(0, 0, 0, 0)
-    line.setSpacing(12)
-    got_kids.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
-    line.addStretch(1)
-    line.addWidget(got_kids)
-    line.addWidget(got, 0, Qt.AlignmentFlag.AlignRight)
+    # Under the switch, across the row: beside it the two left a long
+    # language's own words no room, or fell below them in mid-row.
+    under = QWidget()
+    under.setLayout(hbox(got_kids))
+    under.layout().setContentsMargins(0, 0, 0, 0)
     got_kids.setEnabled(got.isChecked())
     got.toggled.connect(got_kids.setEnabled)
-    c.shown_if(c.row(tr("srv_dl"), both, tr("srv_dl_hint"), search="downloads downloaded offline kids"),
-               sharing)
+    c.shown_if(c.row(tr("srv_dl"), got, tr("srv_dl_hint"), search="downloads downloaded offline kids",
+                     below=under), sharing)
     music = ToggleSwitch(str(settings.value(sl.K_MUSIC, "false")) == "true")
     music.setAccessibleName(tr("srv_music"))
     music.toggled.connect(lambda _on: soon())

@@ -198,3 +198,47 @@ def test_a_walk_under_way_counts_its_folders_and_songs(tmp_path):
     while not walk.step():
         pass
     assert walk_words(walk).endswith("3 folders · 2 songs")
+
+
+def test_a_path_keeps_its_first_slash_first_in_a_right_to_left_window(app):
+    """Read right to left, "/srv/Films" was drawn as "srv/Films/"."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QImage
+
+    from dopeiptv.ui.set_library import _PathLabel
+    was = app.layoutDirection()
+    try:
+        app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        label = _PathLabel("////WWWW")      # thin first, wide after: where the ink is, is the order
+        label.resize(label.sizeHint())
+        picture = label.grab().toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+    finally:
+        app.setLayoutDirection(was)
+    paper, half = picture.pixelColor(0, 0).value(), picture.width() // 3
+
+    def ink(columns):
+        return sum(abs(picture.pixelColor(x, y).value() - paper)
+                   for x in columns for y in range(picture.height()))
+
+    wide = ink(range(picture.width() - half, picture.width()))
+    assert wide > 1.3 * ink(range(half)) > 0
+
+
+def test_the_downloads_row_keeps_its_switch_at_the_edge_at_any_width(app, tmp_path, monkeypatch):
+    """"Also for kids" stands under the switch's row: beside the switch, the
+    two fell below a long language's words, in the middle of the row."""
+    settings = _ini(tmp_path, **{hs.K_ON: "true", hs.K_ON_MOVED: "true", sl.K_ON: "true"})
+    page, commit, _l, shell = _card(settings)
+    shell.show_page("home_server")
+    shell.show()
+    page.select_section(2)
+    got, kids = commit.library.downloads
+    app.processEvents()
+    assert got.isVisible()
+    for width in (560, 680, 760, 1100):
+        shell.resize(width, 700)
+        app.processEvents()
+        ends = [w.mapTo(shell, w.rect().topRight()).x() for w in (got, commit.library.dlna)]
+        assert ends[0] == ends[1], f"{width}: {ends}"
+        assert kids.mapTo(shell, kids.rect().topLeft()).y() > got.mapTo(shell, got.rect().bottomLeft()).y()
+    shell.close()

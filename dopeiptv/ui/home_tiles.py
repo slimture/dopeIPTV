@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget, QWidgetItem,
 )
 
+from .list_place import line_of
 from .theme import P
 
 #: The icon's tile, and the icon on it.
@@ -32,7 +33,7 @@ OK, WAIT, BAD, OFF = "ok", "wait", "bad", "off"
 
 
 def _label(text: str, name: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(line_of([text]))
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     label.setObjectName(name)
@@ -139,7 +140,10 @@ class TileLayout(QLayout):
         return QSize(width, self.heightForWidth(width))
 
     def minimumSize(self) -> QSize:  # noqa: N802 - Qt's name
-        return QSize(TILE_MIN, self.heightForWidth(TILE_MIN))
+        # Its height side by side, the least it takes: one under another they
+        # need more, which heightForWidth says - asked for here at every
+        # width, the page scrolled on into an empty half screen.
+        return QSize(TILE_MIN, self.sizeHint().height())
 
     def _shown(self) -> list[Any]:
         return [it for it in self._items if not it.isEmpty()]
@@ -266,10 +270,9 @@ class StatusHead(QWidget):
 
     def set_state(self, state: str, title: str, line: str) -> None:
         self.dot.set_state(state)
-        if self.title.text() != title:
-            self.title.setText(title)
-        if self.line.text() != line:
-            self.line.setText(line)
+        for label, words in ((self.title, line_of([title])), (self.line, line_of([line]))):
+            if label.text() != words:
+                label.setText(words)
         self.line.setVisible(bool(line))
         self.setAccessibleName(title)
         self.setAccessibleDescription(line)
